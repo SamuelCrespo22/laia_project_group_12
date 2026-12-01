@@ -64,9 +64,28 @@ Then copy `docker/compose.vm2.yml` and the `docker/monitoring/` folder to
 at `http://<VM 2 address>:8080`, Grafana at `http://<VM 2 address>:3000` and
 Prometheus at `http://<VM 2 address>:9090`.
 
-Port 8000 is blocked on the DEI VMs, so VM 2 publishes the API on 8080, and the
-leaderboard registration is `http://<VM 2 address>:8080/classify`. Inside the
-container, and for Prometheus over the Compose network, the API stays on 8000.
+Port 8000 is blocked on the DEI VMs, so VM 2 publishes the API on 8080. Inside
+the container, and for Prometheus over the Compose network, the API stays on
+8000.
+
+## Endpoint registration
+
+| | |
+| :--- | :--- |
+| Registered URL | `http://10.17.0.176:8080/classify` (VM 2, reachable only inside the DEI network) |
+| Model version at registration | `flight-delay-severity` version 3 (smoke test passed on 1 December 2026) |
+| Model version now | Reported by `GET /health` and printed by the smoke test |
+
+`scripts/smoke_test.py` checks the deployed API end to end: `/health`, a batch
+with the leaderboard's published example, unseen airline and airports and an
+invalid field (one valid class per flight, in order), and a 400 for malformed
+requests. It needs only Python 3, so it runs on VM 2 or from any machine on the
+VPN, and its requests stay out of live monitoring:
+
+```bash
+python3 scripts/smoke_test.py http://10.17.0.176:8080/classify
+python3 scripts/smoke_test.py http://localhost:8080 --model-version 7   # on VM 2
+```
 
 ## Model updates on VM 2
 

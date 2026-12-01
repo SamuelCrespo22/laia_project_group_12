@@ -290,7 +290,7 @@ if [[ ! -f "$STUB_DIR/python_failed_once" ]]; then
     exit 42
 fi
 
-exec /usr/local/bin/python3 "$@"
+exec python "$@"
 """)
 
     python_stub.chmod(python_stub.stat().st_mode | stat.S_IEXEC)

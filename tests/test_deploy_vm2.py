@@ -1,4 +1,3 @@
-
 """Tests for VM2 image deployment using simulated Docker and curl commands."""
 
 import os
@@ -50,7 +49,6 @@ fi
 
 exit 0
 """,
-
     "curl": r"""#!/usr/bin/env bash
 echo "curl $*" >> "$STUB_DIR/calls"
 
@@ -66,7 +64,6 @@ fi
 printf '{"status":"ok","model":{"version":"%s"}}\n' "$version"
 """,
 }
-
 
 
 @pytest.fixture
@@ -127,8 +124,7 @@ def run_deployment(deployment, tag=NEW_TAG):
 
 def env_values(deployment):
     return dict(
-        line.split("=", 1)
-        for line in deployment["env_file"].read_text().splitlines()
+        line.split("=", 1) for line in deployment["env_file"].read_text().splitlines()
     )
 
 
@@ -168,10 +164,10 @@ def test_unhealthy_api_triggers_rollback(deployment):
     assert env_values(deployment)["MODEL_VERSION"] == "3"
 
     compose_calls = [
-    call
-    for call in calls(deployment)
-    if call.startswith("docker compose") and " up -d " in call
-]
+        call
+        for call in calls(deployment)
+        if call.startswith("docker compose") and " up -d " in call
+    ]
     assert len(compose_calls) == 2
     assert all("--no-deps" in call for call in compose_calls)
     assert "Rollback succeeded" in result.stdout
@@ -286,8 +282,7 @@ def test_unexpected_error_triggers_rollback(deployment):
 
     python_stub = deployment["bin"] / "python3"
 
-    python_stub.write_text(
-        """#!/usr/bin/env bash
+    python_stub.write_text("""#!/usr/bin/env bash
 echo "python3 $*" >> "$STUB_DIR/calls"
 
 if [[ ! -f "$STUB_DIR/python_failed_once" ]]; then
@@ -296,8 +291,7 @@ if [[ ! -f "$STUB_DIR/python_failed_once" ]]; then
 fi
 
 exec /usr/local/bin/python3 "$@"
-"""
-    )
+""")
 
     python_stub.chmod(python_stub.stat().st_mode | stat.S_IEXEC)
 
@@ -345,9 +339,7 @@ def test_deployment_fails_when_lock_is_held(deployment):
         assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
 
         # No Docker operations should have been executed.
-        assert not any(
-            call.startswith("docker ") for call in calls(deployment)
-        )
+        assert not any(call.startswith("docker ") for call in calls(deployment))
     finally:
         holder.terminate()
         holder.wait(timeout=10)

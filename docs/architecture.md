@@ -29,9 +29,10 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | Inference | `src/api/app.py`, `src/api/inference.py` | Done: leaderboard `/classify` and `/labels`, one class per instance |
 | Traffic log | `src/monitoring/traffic.py` | Done: predictions (with class probabilities) and labels by mode, input for monitoring |
 | Delayed-label evaluation | `src/monitoring/performance.py` | Done: Macro F1, AUC and confusion matrix per round and day; degraded airlines and airports flagged (4.3) |
-| VM deployment and registration | VM 1 and VM 2 | Planned (#14, #10) |
+| VM deployment | `docker/compose.vm1.yml`, `docker/compose.vm2.yml`, `scripts/deploy_model.sh` | Done: MLflow on VM 1, API on VM 2 port 8080, champion installed every 5 minutes (#14). Image deployment from GitHub Actions in progress (PR #40) |
+| Endpoint registration | Evaluation leaderboard | Registered; smoke test and documented URL pending (#10) |
 | System monitoring | `src/monitoring/metrics.py`, `docker/monitoring/` | Done: `/metrics`, Prometheus and Grafana dashboard on VM 2 (#22) |
-| Drift, label evaluation, alerts | Prometheus rules, traffic log | Planned (Milestone 4) |
+| Input drift and alerts | Traffic log, Prometheus rules | Planned (#46, #47) |
 
 ## Design rules
 

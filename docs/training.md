@@ -213,8 +213,7 @@ object are written atomically with explicit run states.
 remain outside inference. It accepts DataFrames from the existing FlightRecord /
 records_to_frame request contract, including missing optional values, and
 returns ordered class labels; optional encoders are inside the same object.
-The actual FastAPI endpoint still returns a placeholder. Loading this object in
-that endpoint belongs to Issue 2.3 and is not claimed complete by Issue 2.1.
+`/classify` loads this object since Issue 2.3 (#7).
 Official Issue #4 rare-category handling remains separate as noted above.
 
 ### Native pipeline composition
@@ -279,9 +278,8 @@ Each run records configuration, input hashes, source fingerprint, metrics,
 fold results, times, serialized size and running/completed/failed status.
 `search.json` records stage candidates and failures; `summary.json` records
 selection and ablation differences. The 186-test local suite and Black/flake8
-checks passed at the acceptance review. Local verification does not establish
-hosted CI, an issue-linked PR, another member's review or merge; those remain
-pending/not verified, as does actual endpoint loading in Issue 2.3.
+checks passed at the acceptance review. The work was merged through PR #31
+with hosted CI, and `/classify` loads the pipeline since Issue 2.3 (#7).
 
 
 ### Sklearn training refactor (10 November 2026)

@@ -15,12 +15,16 @@ scheduled departure. The official specification is [essay.pdf](essay.pdf).
 ## Status
 
 Working: ingestion, data contract, preprocessing, temporal splits, encoders,
-baseline training, MLflow tracking and registry, inference in `/classify`, Docker
-images, CI and image publishing to GHCR.
+baseline training, MLflow tracking and registry on VM 1, inference in
+`/classify` and `/labels` on VM 2 (registered on the evaluation leaderboard),
+Docker images, CI and image publishing to GHCR, champion model deployment to
+VM 2, Prometheus and Grafana, and delayed-label evaluation per round and
+subgroup.
 
-Not implemented yet: deployment of a trained model to the VMs (#14) and endpoint
-registration (#10). System monitoring with Prometheus and Grafana is in place;
-drift detection, label-based evaluation and alerts are planned for Milestone 4.
+Not implemented yet: automated image deployment and training from GitHub
+Actions (self-hosted runners), input drift detection and alerting. See
+[docs/milestones_and_issues.md](docs/milestones_and_issues.md) for the status
+and the plan.
 
 ## Documentation
 
@@ -44,8 +48,8 @@ src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
 src/features/       Encoders for rare, unseen and missing values
 src/analysis/       EDA helpers
-src/models/         Training (#5, empty)
-src/monitoring/     Monitoring (Milestone 4, empty)
+src/models/         Training, experiments and MLflow tracking
+src/monitoring/     Prometheus metrics, traffic log, delayed-label evaluation
 tests/              pytest suite on synthetic fixtures
 ```
 
@@ -123,6 +127,6 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | `ci.yml` | Every push and pull request | `flake8`, `black`, `isort`, `pytest` with coverage |
 | `docker-ci.yml` | Docker, `src/` or `configs/` changes on `main` and pull requests | Builds both images and tests the Compose stack |
 | `cd.yml` | Push to `main` | Publishes the serving image to GHCR, tagged with the commit SHA |
-| `training.yml` | Manual | Runs training on a self-hosted runner. No runner exists yet (Milestone 3) |
+| `training.yml` | Manual | Runs training on a self-hosted runner. Not usable yet: no runner is registered and the job has no data (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass.

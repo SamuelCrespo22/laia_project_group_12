@@ -40,3 +40,27 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
+  deploy-vm2:
+    name: Deploy serving image to VM2
+    needs: publish-serving-image
+    runs-on: [self-hosted, linux, vm2]
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: flight-delay-vm2-deployment
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate deployment script
+        run: bash -n scripts/deploy_vm2.sh
+
+      - name: Deploy API to VM2
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          bash scripts/deploy_vm2.sh "$IMAGE_TAG"

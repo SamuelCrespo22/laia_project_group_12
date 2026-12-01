@@ -40,7 +40,7 @@ the leaderboard scores a batch as a whole and needs one class per instance:
 | Optional field missing | Null |
 | Optional field of the wrong type or out of range | Null; one warning per batch |
 | Unknown or post-departure field | Ignored |
-| Unseen airline or airport | Accepted, handled by the encoders |
+| Unseen airline or airport | Accepted; the one-hot encoder inside the model ignores it (see Encoders) |
 | Model fails on the batch | Predicted flight by flight; failures get the fallback |
 
 `on_time` is the fallback because it is the majority class (79%). Non-finite
@@ -130,37 +130,30 @@ gives the same periods on eligible flights and allowlisted columns only.
 
 ## Encoders (#4)
 
-`build_feature_encoder` returns an unfitted transformer, to be fitted on the
-training split only and saved with the classifier. It uses only scikit-learn
-classes, so the saved object does not depend on project code.
+Encoding is part of the training pipeline built by `src/models/factory.py`, so
+it is fitted on the training split only and saved with the classifier in
+`pipeline.joblib`. The API applies exactly the same transformation.
 
-| Model type | Categorical | Numeric |
+| Feature mode | Categorical (`OP_UNIQUE_CARRIER`, `ORIGIN`, `DEST`) | Numeric |
 | :--- | :--- | :--- |
-| `linear` | One-hot, sparse | Median imputation and scaling |
-| `tree` | Ordinal codes | Median imputation |
+| `minimal_numeric` | Not used | Imputation from the training split |
+| `modular` | Null filled with `__MISSING__`, then one-hot with `handle_unknown="ignore"` | Configurable imputation and scaling |
 
-Categorical columns are `OP_UNIQUE_CARRIER`, `ORIGIN`, `DEST`, `DEP_TIME_BLK` and
-`ARR_TIME_BLK`. Numeric columns are `CRS_ELAPSED_TIME`, `DISTANCE`, `MONTH`,
-`DAY_OF_WEEK` and `DISTANCE_GROUP`. `FL_DATE` is excluded because evaluation uses
-future years, and HHMM times are excluded because the blocks carry that information.
+| Input | `modular` |
+| :--- | :--- |
+| Category seen in training, however rare | Its own column |
+| Unseen category | All zeros, no error |
+| Null category | The `__MISSING__` column |
+
 Target encoding is not used because it needs cross-fitting to avoid leakage.
+`FL_DATE` is excluded from the features because evaluation uses future years.
 
-`min_frequency` is a fraction of the fitted rows, so it keeps its meaning under
-sampling. On the full training split:
-
-| Threshold | Airports grouped (origin) | Flights affected |
-| :--- | ---: | ---: |
-| `0.0001` (used) | 79 of 372 | 0.44% |
-| `0.001` (EDA rarity share) | 256 of 372 | 6.66% |
-
-`0.001` would merge airports with thousands of flights. No airline is grouped at
-either value.
-
-| Input | `linear` | `tree` |
-| :--- | :--- | :--- |
-| Rare category | Grouped column | Shared code |
-| Unseen or null category | Grouped column, or all zeros if the column has no rare group | `-1` |
-| Null number | Training median | Training median |
+A standalone module for Issue #4 (`src/features/encoders.py`) grouped rare
+categories below `min_frequency = 0.0001` of the training rows (79 of 372
+origin airports, 0.44% of flights; `0.001` would have grouped 256 airports and
+6.66% of flights). It was never wired into training once the pipeline moved to
+native scikit-learn components in `factory.py`, and it was removed on
+1 December 2026 so that this document describes the model that is deployed.
 
 ## Known gaps
 

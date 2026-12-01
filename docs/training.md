@@ -1,9 +1,10 @@
 # Training decisions and validation
 
-Historical baseline evidence and current training architecture. The official
-categorical encoders are now available in `src/features/encoders.py`; references
-below to Issue #4 being pending describe the historical baseline run. The
-controlled numeric baseline and existing modular encoder behavior are unchanged.
+Historical baseline evidence and current training architecture. Categorical
+encoding lives inside the training pipeline (`src/models/factory.py`, `modular`
+mode). The standalone Issue #4 module `src/features/encoders.py` was never
+wired into training and was removed on 1 December 2026; references below to
+Issue #4 describe the historical baseline run.
 
 ## Issue #5 (2.1): baseline training decisions and evidence
 
@@ -88,9 +89,9 @@ after a categorical SimpleImputer constant `__MISSING__`. This distinguishes
 missing input and avoids failures on new codes without fitting categories on
 validation. Both operations are inside the serialized train-fitted object.
 No target encoding, frequency encoding or learned rare-category grouping is
-claimed. There is **no rare-category threshold** in the controlled baseline;
-official Issue #4 grouping and its EDA justification remain pending. These
-optional encoders were tested synthetically, not used in the real numeric run.
+claimed. There is **no rare-category threshold**: a rare code seen in training
+keeps its own column, and an unseen code becomes all zeros. The
+`minimal_numeric` baseline uses no categorical column at all.
 
 Optional binning, feature selection, z-score treatment and tsfresh are disabled
 in the controlled baseline. Optional Modular modes are documented below.
@@ -214,7 +215,6 @@ remain outside inference. It accepts DataFrames from the existing FlightRecord /
 records_to_frame request contract, including missing optional values, and
 returns ordered class labels; optional encoders are inside the same object.
 `/classify` loads this object since Issue 2.3 (#7).
-Official Issue #4 rare-category handling remains separate as noted above.
 
 ### Native pipeline composition
 

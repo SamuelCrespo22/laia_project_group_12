@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # Deploy a published serving image on DEI VM2.
 # Usage: bash deploy_vm2.sh <40-character-commit-sha>
@@ -267,10 +266,37 @@ if [[ "$TARGET_TAG" == "$PREVIOUS_TAG" ]]; then
     exit $?
 fi
 
+
 log "Pulling new image..."
 docker pull "$IMAGE:$TARGET_TAG"
 
+# In automated deployments, verify that the requested commit is
+# still the latest commit on main before changing the running API.
+# Manual deployments and rollbacks do not require this check.
+if [[ "${VERIFY_MAIN_HEAD:-false}" == "true" ]]; then
+    log "Checking latest commit on main before deployment..."
+
+    MAIN_HEAD=$(git ls-remote \
+        https://github.com/SamuelCrespo22/laia_project_group_12.git \
+        refs/heads/main | awk '{print $1}')
+
+    if [[ ! "$MAIN_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+        log "ERROR: Could not verify the latest commit on main."
+        exit 1
+    fi
+
+    if [[ "$TARGET_TAG" != "$MAIN_HEAD" ]]; then
+        log "Skipping outdated deployment."
+        log "Requested: $TARGET_TAG"
+        log "Latest main: $MAIN_HEAD"
+        exit 0
+    fi
+
+    log "Commit is still the latest on main."
+fi
+
 log "Recording previous image for recovery..."
+
 
 STATE_TMP=$(mktemp "${STATE_FILE}.XXXXXX")
 printf '%s\n' "$PREVIOUS_TAG" > "$STATE_TMP"

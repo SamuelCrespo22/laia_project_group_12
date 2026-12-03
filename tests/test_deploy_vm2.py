@@ -1,11 +1,18 @@
 """Tests for VM2 image deployment using simulated Docker and curl commands."""
 
 import os
+import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("flock") is None,
+    reason="These deployment tests require the flock command",
+)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "deploy_vm2.sh"
 
@@ -100,7 +107,7 @@ def deployment(tmp_path):
     }
 
 
-def run_deployment(deployment, tag=NEW_TAG):
+def run_deployment(deployment, tag=NEW_TAG, verify_main_head=False):
     environment = {
         **os.environ,
         "PATH": f"{deployment['bin']}{os.pathsep}{os.environ['PATH']}",
@@ -109,6 +116,7 @@ def run_deployment(deployment, tag=NEW_TAG):
         "HEALTH_RETRIES": "1",
         "HEALTH_DELAY": "0",
         "LOCK_TIMEOUT": "1",
+        "VERIFY_MAIN_HEAD": "true" if verify_main_head else "false",
     }
 
     return subprocess.run(
@@ -174,15 +182,9 @@ def test_unhealthy_api_triggers_rollback(deployment):
 
 
 def test_same_commit_does_not_recreate_api(deployment):
-    assert (deployment["bin"] / "curl").exists(), "O simulador curl não foi criado"
-    assert (deployment["bin"] / "docker").exists(), "O simulador docker não foi criado"
     result = run_deployment(deployment, OLD_TAG)
-    print("RETURN CODE:", result.returncode)
-    print("STDOUT:", result.stdout)
-    print("STDERR:", result.stderr)
-    print("COMMAND CALLS:", calls(deployment))
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
     assert not any(call.startswith("docker ") for call in calls(deployment))
 
@@ -329,7 +331,6 @@ def test_deployment_fails_when_lock_is_held(deployment):
 
     try:
         # Confirm the lock is actually held before testing.
-        import time
 
         time.sleep(0.2)
 
@@ -381,3 +382,68 @@ def test_interrupted_deployment_recovers_previous_image(deployment):
     )
 
     assert "Interrupted deployment recovered successfully" in result.stdout
+
+
+def test_outdated_commit_is_not_deployed(deployment):
+    """An outdated commit must not replace the running API."""
+
+    newer_tag = "c" * 40
+
+    git_stub = deployment["bin"] / "git"
+    git_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "ls-remote" ]]; then\n'
+        f'    printf "%s\\trefs/heads/main\\n" "{newer_tag}"\n'
+        "    exit 0\n"
+        "fi\n"
+        "exit 1\n"
+    )
+    git_stub.chmod(git_stub.stat().st_mode | stat.S_IEXEC)
+
+    result = run_deployment(
+        deployment,
+        tag=NEW_TAG,
+        verify_main_head=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Skipping outdated deployment" in result.stdout
+    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
+    assert env_values(deployment)["MODEL_VERSION"] == "3"
+
+    docker_calls = calls(deployment)
+
+    assert any(call.startswith("docker pull ") for call in docker_calls)
+    assert not any(" up -d " in call for call in docker_calls)
+
+    assert not (deployment["home"] / ".deploy-image.previous").exists()
+
+
+def test_main_head_lookup_failure_preserves_existing_image(deployment):
+    """A failed main branch lookup must not change the running API."""
+
+    git_stub = deployment["bin"] / "git"
+    git_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "${1:-}" == "ls-remote" ]]; then\n'
+        '    echo "Simulated GitHub connection failure" >&2\n'
+        "    exit 1\n"
+        "fi\n"
+        "exit 1\n"
+    )
+    git_stub.chmod(git_stub.stat().st_mode | stat.S_IEXEC)
+
+    result = run_deployment(
+        deployment,
+        tag=NEW_TAG,
+        verify_main_head=True,
+    )
+
+    assert result.returncode != 0
+    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
+    assert env_values(deployment)["MODEL_VERSION"] == "3"
+
+    docker_calls = calls(deployment)
+
+    assert not any(" up -d " in call for call in docker_calls)
+    assert not (deployment["home"] / ".deploy-image.previous").exists()

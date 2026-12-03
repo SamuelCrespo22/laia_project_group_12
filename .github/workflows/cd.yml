@@ -40,6 +40,7 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
+
   deploy-vm2:
     name: Deploy serving image to VM2
     needs: publish-serving-image
@@ -59,8 +60,24 @@ jobs:
       - name: Validate deployment script
         run: bash -n scripts/deploy_vm2.sh
 
+      # First check: skip deployment if the commit is no longer
+      # the latest commit on main.
+      - name: Check that this commit is still the head of main
+        id: head
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A newer commit is on main; skipping this deployment"
+          fi
+
+      # Second check is performed inside deploy_vm2.sh,
+      # immediately before modifying the deployed image.
       - name: Deploy API to VM2
+        if: steps.head.outputs.deploy == 'true'
         env:
           IMAGE_TAG: ${{ github.sha }}
+          VERIFY_MAIN_HEAD: "true"
         run: |
           bash scripts/deploy_vm2.sh "$IMAGE_TAG"

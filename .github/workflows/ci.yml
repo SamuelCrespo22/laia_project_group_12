@@ -26,6 +26,21 @@ jobs:
             pip install -r requirements.txt
           fi
 
+      # Validate the structure of the deployment workflow.
+      - name: Validate CD workflow structure
+        run: |
+          python scripts/validate_cd.py
+
+      # Validate GitHub Actions workflow syntax and expressions.
+      - name: Validate CD workflow with actionlint
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            -w /repo \
+            rhysd/actionlint:latest \
+            -config-file .github/actionlint.yaml \
+            .github/workflows/cd.yml
+
       - name: Run flake8
         run: |
           flake8 .

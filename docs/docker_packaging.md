@@ -52,14 +52,14 @@ Add it to `.env` **before** copying a new `compose.vm2.yml`, otherwise the next
 automatic model deployment fails:
 
 ```bash
-cd ~/flight-delay
+cd /home/mlops/flight-delay
 openssl rand -base64 18                     # copy the generated password
 echo 'GRAFANA_ADMIN_PASSWORD=<generated password>' >> .env
 chmod 600 .env
 ```
 
 Then copy `docker/compose.vm2.yml` and the `docker/monitoring/` folder to
-`~/flight-delay/`, set `IMAGE_TAG` to the merge commit, and run
+`/home/mlops/flight-delay/`, set `IMAGE_TAG` to the merge commit, and run
 `docker compose -f compose.vm2.yml pull` and `up -d`. Over the VPN, the API is
 at `http://<VM 2 address>:8080`, Grafana at `http://<VM 2 address>:3000` and
 Prometheus at `http://<VM 2 address>:9090`.
@@ -70,8 +70,9 @@ container, and for Prometheus over the Compose network, the API stays on 8000.
 
 ## Model updates on VM 2
 
-`scripts/deploy_model.sh` installs the MLflow `champion`. Keep it in
-`~/flight-delay/` with `compose.vm2.yml` and a `.env` file:
+Everything on VM 2 runs as the `mlops` user from `/home/mlops/flight-delay/`.
+`scripts/deploy_model.sh` installs the MLflow `champion`. Keep it in that
+folder with `compose.vm2.yml` and a `.env` file:
 
 ```bash
 IMAGE_TAG=<commit SHA on main>
@@ -97,8 +98,40 @@ only the `api` container, so Prometheus and Grafana keep running. A new version
 must pass the `/health` check, otherwise the previous model is restored and that
 version is not retried. Output is in `deploy_model.log`.
 
-To update the code, change `IMAGE_TAG` in `.env` and run
-`docker compose -f compose.vm2.yml pull` and `up -d`.
+## Image updates on VM 2
+
+Every push to `main` builds the serving image, tags it with the commit SHA and
+pushes it to GHCR (`cd.yml`). The `deploy-vm2` job then runs
+`scripts/deploy_vm2.sh <sha>` on a self-hosted runner on VM 2:
+
+- The runner is `laia-g12-vm2`, with the labels `self-hosted, linux, vm2`. It
+  runs as a service of the `mlops` user, who must be in the `docker` group.
+  It was set up as `mlops` from *Settings → Actions → Runners → New
+  self-hosted runner*: the download and `./config.sh` commands from that page
+  in `~/actions-runner` (the token is in the command; `vm2` was added later as
+  a label in the runner's page), then `sudo ./svc.sh install mlops` and
+  `sudo ./svc.sh start`, so it survives logouts and reboots. Check it with
+  `sudo ./svc.sh status`.
+- The job deploys only if its commit is still the head of `main`, so an older
+  run that finishes late does not replace a newer image. The script checks
+  this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `cd.yml`).
+- CI checks `cd.yml` with `scripts/validate_cd.py` and actionlint
+  (`.github/actionlint.yaml` declares the `vm2` label).
+- The script waits for `.deploy.lock`, shared with `deploy_model.sh`, pulls the
+  image, writes `IMAGE_TAG` to `.env` and recreates only `api`. The new
+  container must run the requested image and report `status: ok` and the
+  `MODEL_VERSION` of `.env` on `/health`.
+- If any of that fails, or the job is cancelled, the previous `IMAGE_TAG` is
+  restored. While a deployment runs, `.deploy-image.previous` holds the last
+  good tag; if it is still there after a crash, the next run starts from it.
+
+Logs are in the job output on GitHub. To deploy or roll back by hand, run the
+script as `mlops` from any checkout, with a full commit SHA whose image is in
+GHCR. It always works in `/home/mlops/flight-delay`:
+
+```bash
+bash scripts/deploy_vm2.sh <commit SHA>
+```
 
 ## Delayed-label evaluation on VM 2
 

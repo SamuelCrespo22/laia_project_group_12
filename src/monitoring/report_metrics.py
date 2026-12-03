@@ -1,6 +1,7 @@
 """Gauges built from the monitoring reports, read on every Prometheus scrape.
 
-The reports are written by periodic jobs (``src.monitoring.performance``) in
+The reports are written by periodic jobs (``src.monitoring.performance`` and
+``src.monitoring.drift``) in
 another process, so the API reads the latest JSON when ``/metrics`` is called
 instead of keeping state. A missing or unreadable report yields no series and
 never breaks ``/metrics``; ``absent()`` on the timestamp gauge catches a job
@@ -8,7 +9,8 @@ that stopped.
 
 Labels have fixed values: ``mode`` is normalized, ``window`` is ``overall``,
 ``last_day`` or ``last_round``, ``class`` is one of the three classes,
-``column`` is one of the subgroup columns and ``reason`` one of SKIP_REASONS.
+``column`` is one of the subgroup columns, ``feature`` one of the drift
+features and ``reason`` one of SKIP_REASONS.
 """
 
 from __future__ import annotations
@@ -27,14 +29,17 @@ from src.monitoring.traffic import MODES, UNKNOWN_MODE
 
 logger = logging.getLogger("flight-delay-api")
 
-# Every reason src.monitoring.performance counts; absent ones are reported as 0.
-SKIP_REASONS = (
-    "unreadable_lines",
-    "labels_without_predictions",
-    "misaligned_rounds",
-    "awaiting_labels",
-    "flights_with_unknown_classes",
-)
+# Every reason each report counts; absent ones are reported as 0.
+SKIP_REASONS = {
+    "performance": (
+        "unreadable_lines",
+        "labels_without_predictions",
+        "misaligned_rounds",
+        "awaiting_labels",
+        "flights_with_unknown_classes",
+    ),
+    "drift": ("unreadable_lines", "rounds_without_inputs", "unusable_flights"),
+}
 
 
 def _windows(report):
@@ -83,16 +88,37 @@ GAUGES = {
         "Lowest Macro F1 among the airlines or airports with enough flights",
         ["mode", "column"],
     ),
+    "drift_psi": (
+        "Population Stability Index against the train split",
+        ["mode", "window", "feature"],
+    ),
+    "unseen_share": (
+        "Share of categorical values never seen in training",
+        ["mode", "window", "feature"],
+    ),
+    "predicted_share": (
+        "Share of each predicted class",
+        ["mode", "window", "class"],
+    ),
+    "drifted_features": (
+        "Features past the drift limits, in windows with enough flights",
+        ["mode", "window"],
+    ),
+    "drift_flights": ("Live flights behind the drift window", ["mode", "window"]),
 }
+
+
+def timestamp_and_skipped(name, mode, report):
+    generated = datetime.fromisoformat(report["generated_at"])
+    yield "report_timestamp_seconds", [name, mode], generated.timestamp()
+    skipped = report.get("skipped") or {}
+    for reason in SKIP_REASONS[name]:
+        yield "report_skipped", [name, mode, reason], skipped.get(reason, 0)
 
 
 def performance_samples(mode, report):
     """(gauge, labels, value) for one performance report."""
-    generated = datetime.fromisoformat(report["generated_at"])
-    yield "report_timestamp_seconds", ["performance", mode], generated.timestamp()
-    skipped = report.get("skipped") or {}
-    for reason in SKIP_REASONS:
-        yield "report_skipped", ["performance", mode, reason], skipped.get(reason, 0)
+    yield from timestamp_and_skipped("performance", mode, report)
     for window, score in _windows(report).items():
         labels = [mode, window]
         yield "macro_f1", labels, score["macro_f1"]
@@ -115,6 +141,27 @@ def performance_samples(mode, report):
             yield "worst_subgroup_macro_f1", [mode, column], worst
 
 
+def drift_samples(mode, report):
+    """(gauge, labels, value) for one drift report."""
+    yield from timestamp_and_skipped("drift", mode, report)
+    for window, result in _windows(report).items():
+        labels = [mode, window]
+        yield "drift_flights", labels, result["flights"]
+        for feature, value in result["psi"].items():
+            yield "drift_psi", [*labels, feature], value
+        for feature, value in result["unseen_share"].items():
+            yield "unseen_share", [*labels, feature], value
+        for name in CLASSES:
+            yield "predicted_share", [*labels, name], result["predicted_share"].get(
+                name, 0.0
+            )
+        if result["drifted"] is not None:
+            yield "drifted_features", labels, len(result["drifted"])
+
+
+SAMPLES = {"performance": performance_samples, "drift": drift_samples}
+
+
 class ReportCollector(Collector):
     def __init__(self):
         self.root: Path | None = None
@@ -135,17 +182,18 @@ class ReportCollector(Collector):
             name: GaugeMetricFamily(f"flight_delay_{name}", help_text, labels=labels)
             for name, (help_text, labels) in GAUGES.items()
         }
-        for mode, report in self.reports("performance"):
-            # Build every sample first, so a malformed report adds none.
-            try:
-                samples = list(performance_samples(mode, report))
-            except (KeyError, TypeError, ValueError, IndexError) as error:
-                logger.warning(
-                    "Skipping malformed %s performance report: %s", mode, error
-                )
-                continue
-            for name, labels, value in samples:
-                families[name].add_metric(labels, float(value))
+        for report_name, samples_of in SAMPLES.items():
+            for mode, report in self.reports(report_name):
+                # Build every sample first, so a malformed report adds none.
+                try:
+                    samples = list(samples_of(mode, report))
+                except (KeyError, TypeError, ValueError, IndexError) as error:
+                    logger.warning(
+                        "Skipping malformed %s %s report: %s", mode, report_name, error
+                    )
+                    continue
+                for name, labels, value in samples:
+                    families[name].add_metric(labels, float(value))
         yield from families.values()
 
 

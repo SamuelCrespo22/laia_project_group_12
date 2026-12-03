@@ -175,9 +175,13 @@ sudo chown 10001:10001 /opt/flight-delay/reports
 
 ```cron
 15 * * * * cd $HOME/flight-delay && for mode in live sandbox; do docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.performance --mode $mode; done >> performance.log 2>&1
+20 * * * * cd $HOME/flight-delay && docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.drift >> drift.log 2>&1
 ```
 
-Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`.
+Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`
+and `/opt/flight-delay/reports/drift/live/drift.{json,md}` (drift needs the
+inputs, which only live traffic keeps; method and limits in
+`docs/data_decisions.md`).
 
 The API mounts that folder read-only at `/reports` (`REPORTS_DIR`) and, on
 every scrape of `/metrics`, turns the latest report of each mode into gauges
@@ -193,6 +197,11 @@ for Prometheus and the alerts (`src/monitoring/report_metrics.py`):
 | `flight_delay_degraded_subgroups` | `mode`, `column` | Degraded airlines (`OP_UNIQUE_CARRIER`) or airports (`ORIGIN`, `DEST`) |
 | `flight_delay_worst_subgroup_macro_f1` | `mode`, `column` | Lowest Macro F1 among the airlines or airports with enough flights |
 | `flight_delay_report_skipped` | `report`, `mode`, `reason` | Entries the report could not use (unreadable lines, labels without predictions, rounds awaiting labels, ...) |
+| `flight_delay_drift_psi` | `mode`, `window`, `feature` | PSI of each feature against the train split, for the `last_day` and `last_round` |
+| `flight_delay_unseen_share` | `mode`, `window`, `feature` | Share of carriers or airports never seen in training |
+| `flight_delay_drifted_features` | `mode`, `window` | Features past the drift limits; absent when the window has under 2,000 flights |
+| `flight_delay_predicted_share` | `mode`, `window`, `class` | Share of each predicted class |
+| `flight_delay_drift_flights` | `mode`, `window` | Live flights behind the drift window |
 | `flight_delay_report_timestamp_seconds` | `report`, `mode` | When the report was generated; stale or absent means the job stopped |
 
 A missing or malformed report gives no series and never breaks `/metrics`.

@@ -195,6 +195,33 @@ monitoring:
     # Subgroups are evaluated over the rounds predicted in the last N days.
     window_days: 7
 
+  # Input and prediction drift of live traffic against the training split
+  # (python -m src.monitoring.drift). Justified in docs/data_decisions.md.
+  drift:
+    # Built by python -m src.monitoring.reference from the published train split.
+    reference_path: "data/reference/drift_reference.json"
+    numeric_features:
+      - CRS_DEP_TIME
+      - CRS_ARR_TIME
+      - CRS_ELAPSED_TIME
+      - DISTANCE
+    categorical_features:
+      - OP_UNIQUE_CARRIER
+      - ORIGIN
+      - DEST
+    # Quantile bins of each numeric feature over the train split.
+    numeric_bins: 10
+    # Categories below this training share are pooled into one "other" bucket.
+    min_category_share: 0.005
+    # Population Stability Index: below warning is stable, above drift is drift.
+    psi_warning: 0.10
+    psi_drift: 0.25
+    # Share of values never seen in training above which a feature drifts.
+    max_unseen_share: 0.05
+    # Windows with fewer flights get no verdict. Without drift, PSI is about
+    # (buckets - 1) / flights: ~0.025 for ORIGIN's ~50 buckets at 2000.
+    min_flights: 2000
+
 eda:
   arrival_delay_thresholds_minutes:
     moderate: 15

@@ -43,7 +43,7 @@ configs/config.yaml All project parameters
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
 notebooks/          EDA
-scripts/            BTS ingestion, temporal splits
+scripts/            BTS ingestion, temporal splits, VM 2 model deployment, smoke test
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
 src/features/       Encoders for rare, unseen and missing values
@@ -74,6 +74,7 @@ pytest tests/                               # Run the tests
 flake8 . && black --check . && isort --check-only .
 uvicorn src.api.app:app --reload            # API on http://localhost:8000/docs
 docker compose -f docker/docker-compose.yml up --build   # API and MLflow
+python3 scripts/smoke_test.py http://10.17.0.176:8080/classify   # Deployed API (VPN)
 ```
 
 ## API

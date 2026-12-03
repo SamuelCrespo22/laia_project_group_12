@@ -46,7 +46,6 @@ notebooks/          EDA
 scripts/            BTS ingestion, temporal splits, VM 2 model deployment, smoke test
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
-src/features/       Encoders for rare, unseen and missing values
 src/analysis/       EDA helpers
 src/models/         Training, experiments and MLflow tracking
 src/monitoring/     Prometheus metrics, traffic log, delayed-label evaluation

@@ -21,7 +21,7 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | Data contract | `src/data/contract.py` | Done |
 | Preprocessing | `src/data/preprocessor.py`, `make_dataset.py` | Done |
 | Temporal splits | `src/data/temporal_split.py`, `scripts/create_temporal_splits.py` | Done |
-| Encoders | `src/features/encoders.py` | Done |
+| Encoders | `src/models/factory.py`, inside the saved pipeline | Done: one-hot that ignores unseen categories (`modular` mode) |
 | CI and image publishing | `.github/workflows/` | Done |
 | Containers | `docker/` | Done, without a trained model |
 | Training | `src/models/train.py` | Done: numeric baseline on a sample |

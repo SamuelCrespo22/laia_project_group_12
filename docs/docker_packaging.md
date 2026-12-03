@@ -52,14 +52,14 @@ Add it to `.env` **before** copying a new `compose.vm2.yml`, otherwise the next
 automatic model deployment fails:
 
 ```bash
-cd ~/flight-delay
+cd /home/mlops/flight-delay
 openssl rand -base64 18                     # copy the generated password
 echo 'GRAFANA_ADMIN_PASSWORD=<generated password>' >> .env
 chmod 600 .env
 ```
 
 Then copy `docker/compose.vm2.yml` and the `docker/monitoring/` folder to
-`~/flight-delay/`, set `IMAGE_TAG` to the merge commit, and run
+`/home/mlops/flight-delay/`, set `IMAGE_TAG` to the merge commit, and run
 `docker compose -f compose.vm2.yml pull` and `up -d`. Over the VPN, the API is
 at `http://<VM 2 address>:8080`, Grafana at `http://<VM 2 address>:3000` and
 Prometheus at `http://<VM 2 address>:9090`.
@@ -70,8 +70,9 @@ container, and for Prometheus over the Compose network, the API stays on 8000.
 
 ## Model updates on VM 2
 
-`scripts/deploy_model.sh` installs the MLflow `champion`. Keep it in
-`~/flight-delay/` with `compose.vm2.yml` and a `.env` file:
+Everything on VM 2 runs as the `mlops` user from `/home/mlops/flight-delay/`.
+`scripts/deploy_model.sh` installs the MLflow `champion`. Keep it in that
+folder with `compose.vm2.yml` and a `.env` file:
 
 ```bash
 IMAGE_TAG=<commit SHA on main>
@@ -97,148 +98,40 @@ only the `api` container, so Prometheus and Grafana keep running. A new version
 must pass the `/health` check, otherwise the previous model is restored and that
 version is not retried. Output is in `deploy_model.log`.
 
-Code deployments to VM 2 are managed by the GitHub Actions CD
-(Continuous Deployment) workflow described below. Once the self-hosted
-runner is configured and the workflow is enabled, manual changes to
-IMAGE_TAG are not required for normal code updates.
+## Image updates on VM 2
 
-Manual deployment and rollback procedures are retained for recovery
-and maintenance purposes.
+Every push to `main` builds the serving image, tags it with the commit SHA and
+pushes it to GHCR (`cd.yml`). The `deploy-vm2` job then runs
+`scripts/deploy_vm2.sh <sha>` on a self-hosted runner on VM 2:
 
-## Automated serving image deployment on VM 2
+- The runner is `laia-g12-vm2`, with the labels `self-hosted, linux, vm2`. It
+  runs as a service of the `mlops` user, who must be in the `docker` group.
+  It was set up as `mlops` from *Settings → Actions → Runners → New
+  self-hosted runner*: the download and `./config.sh` commands from that page
+  in `~/actions-runner` (the token is in the command; `vm2` was added later as
+  a label in the runner's page), then `sudo ./svc.sh install mlops` and
+  `sudo ./svc.sh start`, so it survives logouts and reboots. Check it with
+  `sudo ./svc.sh status`.
+- The job deploys only if its commit is still the head of `main`, so an older
+  run that finishes late does not replace a newer image. The script checks
+  this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `cd.yml`).
+- CI checks `cd.yml` with `scripts/validate_cd.py` and actionlint
+  (`.github/actionlint.yaml` declares the `vm2` label).
+- The script waits for `.deploy.lock`, shared with `deploy_model.sh`, pulls the
+  image, writes `IMAGE_TAG` to `.env` and recreates only `api`. The new
+  container must run the requested image and report `status: ok` and the
+  `MODEL_VERSION` of `.env` on `/health`.
+- If any of that fails, or the job is cancelled, the previous `IMAGE_TAG` is
+  restored. While a deployment runs, `.deploy-image.previous` holds the last
+  good tag; if it is still there after a crash, the next run starts from it.
 
-The serving API is deployed to VM 2 using GitHub Actions and a
-self-hosted runner.
-
-The workflow is defined in `.github/workflows/cd.yml`, and the
-deployment implementation is in `scripts/deploy_vm2.sh`.
-
-### Deployment environment
-
-| Setting | Value |
-| :--- | :--- |
-| Target machine | DEI VM 2 (`laia-g12-vm2`) |
-| Deployment user | `mlops` |
-| Deployment directory | `/home/mlops/flight-delay` |
-| Docker Compose file | `compose.vm2.yml` |
-| Docker Compose service | `api` |
-| Runner labels | `self-hosted`, `linux`, `vm2` |
-| API health endpoint | `http://localhost:8080/health` |
-| Deployment lock | `/home/mlops/flight-delay/.deploy.lock` |
-| Container registry | GitHub Container Registry (GHCR) |
-
-The self-hosted runner must be registered with the GitHub repository
-before automatic deployment is enabled. Its installation directory
-and service configuration must be documented after registration.
-
-The runner requires access to Docker and the deployment directory.
-Because the repository is public, runner permissions and workflow
-approval policies must be reviewed before production activation.
-
-### Deployment workflow
-
-The deployment process follows these steps:
-
-1. A commit is pushed to the `main` branch.
-2. GitHub Actions builds the serving Docker image.
-3. The image is published to GHCR using the full commit SHA as its tag.
-4. The deployment job runs on the VM 2 self-hosted runner.
-5. The workflow checks whether the commit is still the latest
-   commit on `main`. Older commits are skipped.
-6. `deploy_vm2.sh` downloads the requested image.
-7. The script updates `IMAGE_TAG` in the deployment `.env` file.
-8. Docker Compose recreates only the `api` service using `--no-deps`.
-9. The script checks the running container image and the `/health`
-   response, including the expected model version.
-
-Prometheus and Grafana are not recreated by the deployment command.
-
-### Deployment locking
-
-`deploy_vm2.sh` and `deploy_model.sh` use the same lock file:
-
-`/home/mlops/flight-delay/.deploy.lock`
-
-This coordinates serving-image deployment with model updates and
-prevents the scripts from modifying the deployment concurrently.
-
-Both scripts must operate from the same directory for locking
-to work correctly.
-
-### Automatic rollback and recovery
-
-Before changing the image, the deployment script records the
-previous image tag in `.deploy-image.previous`.
-
-If deployment or health verification fails, the script attempts
-to restore the previous image and verifies API health again.
-
-The script also handles deployment interruptions and can recover
-state recorded by a previous interrupted execution.
-
-The recovery state is removed only after successful deployment
-or successful recovery.
-
-### Manual deployment and rollback
-
-Use the following commands only for authorized maintenance or
-recovery operations.
-
-Connect to VM 2 and enter the deployment directory:
+Logs are in the job output on GitHub. To deploy or roll back by hand, run the
+script as `mlops` from any checkout, with a full commit SHA whose image is in
+GHCR. It always works in `/home/mlops/flight-delay`:
 
 ```bash
-cd /home/mlops/flight-delay
+bash scripts/deploy_vm2.sh <commit SHA>
 ```
-
-Inspect the configured image tag:
-
-```bash
-grep '^IMAGE_TAG=' .env
-```
-
-Inspect the running API container:
-
-```bash
-docker compose -f compose.vm2.yml ps api
-```
-
-Check the API health endpoint:
-
-```bash
-curl -fsS http://localhost:8080/health
-```
-
-For an authorized image deployment, run the deployment script
-with the full 40-character commit SHA:
-
-```bash
-bash /path/to/deploy_vm2.sh <40-character-commit-sha>
-```
-
-The deployment script manages image replacement, health checks,
-locking and automatic rollback.
-
-To restore a specific previously published image, invoke the
-same script with that image's commit SHA. Confirm that the
-previous image is still available in GHCR.
-
-Do not modify `.env` or recreate containers manually while
-`deploy_model.sh` or another deployment is running.
-
-### Verification
-
-After deployment, verify:
-
-- The API responds successfully on port 8080.
-- The running container uses the expected image tag.
-- The reported model version matches the expected version.
-- Prometheus and Grafana remain available.
-- No unresolved deployment recovery state remains.
-
-A successful CI run verifies the code and automated tests, but
-does not by itself prove that deployment and rollback work on
-the actual VM 2 environment.
-
 
 ## MLflow upgrades on VM 1
 

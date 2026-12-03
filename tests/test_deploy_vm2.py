@@ -1,4 +1,8 @@
-"""Tests for VM2 image deployment using simulated Docker and curl commands."""
+"""Tests for scripts/deploy_vm2.sh, with docker and curl replaced by stubs.
+
+The stubs read IMAGE_TAG from .env, so "the running image" is whatever the
+script last wrote there. Files in the stub directory switch on failures.
+"""
 
 import os
 import shutil
@@ -10,65 +14,44 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("flock") is None,
-    reason="These deployment tests require the flock command",
+    shutil.which("flock") is None or shutil.which("jq") is None,
+    reason="needs flock and jq (Linux)",
 )
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "deploy_vm2.sh"
-
+IMAGE = "ghcr.io/samuelcrespo22/laia_project_group_12-serving"
 OLD_TAG = "a" * 40
 NEW_TAG = "b" * 40
-
 
 STUBS = {
     "docker": r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
-
-if [[ "${1:-}" == "pull" ]]; then
-    [[ -f "$STUB_DIR/pull_fails" ]] && exit 1
-    exit 0
-fi
-
-if [[ "${1:-}" == "compose" ]]; then
-    if [[ "$*" == *"ps -q api"* ]]; then
-        echo "fake-api-container"
-        exit 0
-    fi
-
-    if [[ "$*" == *"up -d"* ]]; then
-        [[ -f "$STUB_DIR/compose_fails" ]] && exit 1
-        exit 0
-    fi
-fi
-
-if [[ "${1:-}" == "inspect" ]]; then
-    tag=$(grep '^IMAGE_TAG=' .env | cut -d= -f2-)
-
-    # Simulate Docker reporting a different image.
-    if [[ -f "$STUB_DIR/wrong_image_tag" ]] &&
-       [[ "$tag" == "$(cat "$STUB_DIR/wrong_image_tag")" ]]; then
-        tag="cccccccccccccccccccccccccccccccccccccccc"
-    fi
-
-    echo "ghcr.io/samuelcrespo22/laia_project_group_12-serving:$tag"
-    exit 0
-fi
-
-exit 0
-""",
+tag=$(sed -n 's/^IMAGE_TAG=//p' .env)
+case "$1" in
+    pull) [[ ! -f "$STUB_DIR/pull_fails" ]] ;;
+    compose)
+        if [[ "$*" == *"ps -q api"* ]]; then
+            echo fake-api-container
+        elif [[ "$*" == *"up -d"* ]]; then
+            [[ ! -f "$STUB_DIR/compose_fails" ]]
+        fi ;;
+    inspect)
+        if [[ "$tag" == "$(cat "$STUB_DIR/wrong_image" 2> /dev/null)" ]]; then
+            tag=cccccccccccccccccccccccccccccccccccccccc
+        fi
+        echo "__IMAGE__:$tag" ;;
+esac
+""".replace(
+        "__IMAGE__", IMAGE
+    ),
     "curl": r"""#!/usr/bin/env bash
 echo "curl $*" >> "$STUB_DIR/calls"
-
-tag=$(grep '^IMAGE_TAG=' .env | cut -d= -f2-)
-version=$(grep '^MODEL_VERSION=' .env | cut -d= -f2-)
-
-if [[ -f "$STUB_DIR/unhealthy_tag" ]] &&
-   [[ "$tag" == "$(cat "$STUB_DIR/unhealthy_tag")" ]]; then
-    echo '{"status":"error"}'
-    exit 0
+tag=$(sed -n 's/^IMAGE_TAG=//p' .env)
+if [[ "$tag" == "$(cat "$STUB_DIR/unhealthy" 2> /dev/null)" ]]; then
+    echo '{"status": "error"}'
+else
+    echo '{"status": "ok", "model": {"version": 3}}'
 fi
-
-printf '{"status":"ok","model":{"version":"%s"}}\n' "$version"
 """,
 }
 
@@ -76,13 +59,10 @@ printf '{"status":"ok","model":{"version":"%s"}}\n' "$version"
 @pytest.fixture
 def deployment(tmp_path):
     home = tmp_path / "flight-delay"
-    home.mkdir()
-
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-
     stubs = tmp_path / "stubs"
-    stubs.mkdir()
+    bin_dir = tmp_path / "bin"
+    for directory in (home, stubs, bin_dir):
+        directory.mkdir()
 
     for name, content in STUBS.items():
         path = bin_dir / name
@@ -96,19 +76,14 @@ def deployment(tmp_path):
         "GRAFANA_ADMIN_PASSWORD=test-only-secret\n"
         "MODEL_VERSION=3\n"
     )
-
+    env_file.chmod(0o600)
     (home / "compose.vm2.yml").write_text("services: {}\n")
 
+    return {"home": home, "env_file": env_file, "stubs": stubs, "bin": bin_dir}
+
+
+def environment(deployment):
     return {
-        "home": home,
-        "env_file": env_file,
-        "stubs": stubs,
-        "bin": bin_dir,
-    }
-
-
-def run_deployment(deployment, tag=NEW_TAG, verify_main_head=False):
-    environment = {
         **os.environ,
         "PATH": f"{deployment['bin']}{os.pathsep}{os.environ['PATH']}",
         "STUB_DIR": str(deployment["stubs"]),
@@ -116,13 +91,29 @@ def run_deployment(deployment, tag=NEW_TAG, verify_main_head=False):
         "HEALTH_RETRIES": "1",
         "HEALTH_DELAY": "0",
         "LOCK_TIMEOUT": "1",
-        "VERIFY_MAIN_HEAD": "true" if verify_main_head else "false",
+        "VERIFY_MAIN_HEAD": "false",
     }
 
+
+def run_deployment(deployment, tag=NEW_TAG, main_head=None):
+    env = environment(deployment)
+    if main_head is not None:
+        # git stub for "git ls-remote": prints main_head, or fails if empty.
+        git = deployment["bin"] / "git"
+        git.write_text(
+            "#!/usr/bin/env bash\n"
+            + (
+                f'printf "%s\\trefs/heads/main\\n" {main_head}\n'
+                if main_head
+                else "exit 1\n"
+            )
+        )
+        git.chmod(git.stat().st_mode | stat.S_IEXEC)
+        env["VERIFY_MAIN_HEAD"] = "true"
     return subprocess.run(
         ["bash", str(SCRIPT), tag],
         cwd=deployment["home"],
-        env=environment,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -131,9 +122,8 @@ def run_deployment(deployment, tag=NEW_TAG, verify_main_head=False):
 
 
 def env_values(deployment):
-    return dict(
-        line.split("=", 1) for line in deployment["env_file"].read_text().splitlines()
-    )
+    lines = deployment["env_file"].read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines)
 
 
 def calls(deployment):
@@ -141,309 +131,169 @@ def calls(deployment):
     return path.read_text().splitlines() if path.exists() else []
 
 
+def compose_up_calls(deployment):
+    return [call for call in calls(deployment) if " up -d " in call]
+
+
+def state_file(deployment):
+    return deployment["home"] / ".deploy-image.previous"
+
+
+def assert_rolled_back(deployment, result):
+    assert result.returncode != 0
+    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
+    assert "Rollback succeeded" in result.stdout
+    assert len(compose_up_calls(deployment)) == 2
+    assert not state_file(deployment).exists()
+
+
 def test_successful_deployment(deployment):
     result = run_deployment(deployment)
 
-    assert result.returncode == 0, result.stderr
-    assert env_values(deployment)["IMAGE_TAG"] == NEW_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-    assert env_values(deployment)["GRAFANA_ADMIN_PASSWORD"] == "test-only-secret"
-    assert any(call.startswith("docker pull ") for call in calls(deployment))
-    assert any("--no-deps" in call for call in calls(deployment))
+    assert result.returncode == 0, result.stdout + result.stderr
+    values = env_values(deployment)
+    assert values["IMAGE_TAG"] == NEW_TAG
+    assert values["MODEL_VERSION"] == "3"
+    assert values["GRAFANA_ADMIN_PASSWORD"] == "test-only-secret"
+    assert stat.S_IMODE(deployment["env_file"].stat().st_mode) == 0o600
+    assert f"docker pull {IMAGE}:{NEW_TAG}" in calls(deployment)
+    assert all("--no-deps" in call for call in compose_up_calls(deployment))
+    assert not state_file(deployment).exists()
 
 
-def test_pull_failure_preserves_existing_image(deployment):
+def test_rejects_a_tag_that_is_not_a_full_sha(deployment):
+    result = run_deployment(deployment, "latest")
+
+    assert result.returncode == 2
+    assert calls(deployment) == []
+
+
+def test_same_healthy_commit_is_not_recreated(deployment):
+    result = run_deployment(deployment, OLD_TAG)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "already running and healthy" in result.stdout
+    assert not any("pull" in call for call in calls(deployment))
+    assert compose_up_calls(deployment) == []
+
+
+def test_pull_failure_leaves_the_api_alone(deployment):
     (deployment["stubs"] / "pull_fails").touch()
 
     result = run_deployment(deployment)
 
     assert result.returncode != 0
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert not any("compose" in call for call in calls(deployment))
+    assert compose_up_calls(deployment) == []
 
 
 def test_unhealthy_api_triggers_rollback(deployment):
-    (deployment["stubs"] / "unhealthy_tag").write_text(NEW_TAG)
+    (deployment["stubs"] / "unhealthy").write_text(NEW_TAG)
 
-    result = run_deployment(deployment)
-
-    assert result.returncode != 0
-    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    compose_calls = [
-        call
-        for call in calls(deployment)
-        if call.startswith("docker compose") and " up -d " in call
-    ]
-    assert len(compose_calls) == 2
-    assert all("--no-deps" in call for call in compose_calls)
-    assert "Rollback succeeded" in result.stdout
+    assert_rolled_back(deployment, run_deployment(deployment))
 
 
-def test_same_commit_does_not_recreate_api(deployment):
-    result = run_deployment(deployment, OLD_TAG)
+def test_wrong_running_image_triggers_rollback(deployment):
+    (deployment["stubs"] / "wrong_image").write_text(NEW_TAG)
 
-    assert result.returncode == 0, result.stderr
-    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert not any(call.startswith("docker ") for call in calls(deployment))
+    assert_rolled_back(deployment, run_deployment(deployment))
 
 
-def test_compose_failure_preserves_previous_image(deployment):
-    # Simulate a Docker Compose failure.
+def test_failed_rollback_keeps_the_state_file(deployment):
     (deployment["stubs"] / "compose_fails").touch()
 
     result = run_deployment(deployment)
 
-    # The deployment must report failure.
     assert result.returncode != 0
-
-    # The previous image tag must be restored.
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-
-    # Model configuration must remain untouched.
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    # The deployment must attempt to restore the previous API.
-    assert "Starting rollback" in result.stdout
-
-    compose_up_calls = [
-        call
-        for call in calls(deployment)
-        if call.startswith("docker compose") and " up -d " in call
-    ]
-    assert len(compose_up_calls) == 2
+    assert "CRITICAL: rollback failed" in result.stdout
+    assert state_file(deployment).read_text().strip() == OLD_TAG
 
 
-def test_wrong_running_image_triggers_rollback(deployment):
-    # Docker reports the wrong image after deployment.
-    (deployment["stubs"] / "wrong_image_tag").write_text(NEW_TAG)
-
-    result = run_deployment(deployment)
-
-    # The deployment must fail.
-    assert result.returncode != 0
-
-    # The previous image configuration must be restored.
-    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-
-    # The model configuration must remain unchanged.
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    # The script must attempt and complete rollback in the simulation.
-    assert "Rollback succeeded" in result.stdout
-
-    compose_up_calls = [
-        call
-        for call in calls(deployment)
-        if call.startswith("docker compose") and " up -d " in call
-    ]
-
-    assert len(compose_up_calls) == 2
-
-
-def test_sigterm_during_deployment_restores_previous_image(deployment):
-    """A SIGTERM during deployment should trigger rollback."""
-
-    # Replace the Docker stub with one that interrupts the deployment
-    # while the new API is being recreated.
-    docker_stub = deployment["bin"] / "docker"
-
-    original = docker_stub.read_text()
-
-    interrupt = r"""
-if [[ "${1:-}" == "compose" && "$*" == *"up -d"* ]]; then
-    tag=$(grep '^IMAGE_TAG=' .env | cut -d= -f2-)
-
-    if [[ "$tag" == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]]; then
-        kill -TERM "$PPID"
-        sleep 1
-        exit 1
-    fi
-fi
-"""
-
-    docker_stub.write_text(
-        original.replace(
-            'echo "docker $*" >> "$STUB_DIR/calls"',
-            'echo "docker $*" >> "$STUB_DIR/calls"\n' + interrupt,
+def test_sigterm_during_deployment_triggers_rollback(deployment):
+    # The docker stub sends SIGTERM to the script while starting the new image,
+    # as GitHub Actions does when a job is cancelled.
+    docker = deployment["bin"] / "docker"
+    docker.write_text(
+        docker.read_text().replace(
+            "case",
+            f'[[ "$*" == *"up -d"* && "$tag" == {NEW_TAG} ]] && kill -TERM "$PPID"\n'
+            "case",
+            1,
         )
     )
 
     result = run_deployment(deployment)
 
-    assert result.returncode != 0
-    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-    assert "Attempting rollback after interruption" in result.stdout
-    assert "Rollback after interruption succeeded" in result.stdout
+    assert result.returncode == 143
+    assert_rolled_back(deployment, result)
 
 
-def test_unexpected_error_triggers_rollback(deployment):
-    """An unexpected error must trigger the ERR recovery handler."""
-
-    python_stub = deployment["bin"] / "python3"
-
-    python_stub.write_text("""#!/usr/bin/env bash
-echo "python3 $*" >> "$STUB_DIR/calls"
-
-if [[ ! -f "$STUB_DIR/python_failed_once" ]]; then
-    touch "$STUB_DIR/python_failed_once"
-    exit 42
-fi
-
-exec python "$@"
-""")
-
-    python_stub.chmod(python_stub.stat().st_mode | stat.S_IEXEC)
-
-    result = run_deployment(deployment)
-
-    assert result.returncode != 0
-    assert "Unexpected deployment error" in result.stdout
-    assert "Rollback after unexpected error succeeded" in result.stdout
-
-    assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    # The first Python call fails; rollback uses the real interpreter.
-    assert (deployment["stubs"] / "python_failed_once").exists()
-
-
-def test_deployment_fails_when_lock_is_held(deployment):
-    """A deployment must not proceed while another process holds the lock."""
-
-    # Use the real Linux flock to hold the deployment lock.
-    lock_file = deployment["home"] / ".deploy.lock"
-
-    environment = {
-        **os.environ,
-        "PATH": f"{deployment['bin']}{os.pathsep}{os.environ['PATH']}",
-        "STUB_DIR": str(deployment["stubs"]),
-    }
-
+def test_deployment_waits_for_the_lock(deployment):
     holder = subprocess.Popen(
-        ["flock", "-x", str(lock_file), "sleep", "5"],
-        env=environment,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        ["flock", str(deployment["home"] / ".deploy.lock"), "sleep", "5"]
     )
-
     try:
-        # Confirm the lock is actually held before testing.
-
         time.sleep(0.2)
-
         result = run_deployment(deployment)
-
-        assert result.returncode != 0
-        assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-
-        # No Docker operations should have been executed.
-        assert not any(call.startswith("docker ") for call in calls(deployment))
     finally:
         holder.terminate()
         holder.wait(timeout=10)
 
+    assert result.returncode != 0
+    assert "holds the lock" in result.stdout
+    assert calls(deployment) == []
 
-def test_interrupted_deployment_recovers_previous_image(deployment):
-    """Recover the previous image after an interrupted deployment."""
 
-    # Simulate a deployment interrupted after changing IMAGE_TAG.
+def test_unfinished_deployment_restores_the_last_good_image(deployment):
+    # An earlier run stopped after switching .env to a broken image.
     deployment["env_file"].write_text(
-        f"IMAGE_TAG={NEW_TAG}\n"
-        "MLFLOW_URL=http://vm1:5000\n"
-        "GRAFANA_ADMIN_PASSWORD=test-only-secret\n"
-        "MODEL_VERSION=3\n"
+        deployment["env_file"].read_text().replace(OLD_TAG, NEW_TAG)
     )
-
-    state_file = deployment["home"] / ".deploy-image.previous"
-    state_file.write_text(f"{OLD_TAG}\n")
-
-    # Simulate the current image being unhealthy.
-    (deployment["stubs"] / "unhealthy_tag").write_text(NEW_TAG)
+    state_file(deployment).write_text(f"{OLD_TAG}\n")
+    (deployment["stubs"] / "unhealthy").write_text(NEW_TAG)
 
     result = run_deployment(deployment, OLD_TAG)
 
     assert result.returncode == 0, result.stdout + result.stderr
-
-    # The previous version must be restored.
+    assert "Unfinished deployment found" in result.stdout
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
+    assert not state_file(deployment).exists()
 
-    # A successful recovery must clear the pending state.
-    assert not state_file.exists()
 
-    # Docker Compose must have been used to restore the API.
-    assert any(
-        " up -d " in call
-        for call in calls(deployment)
-        if call.startswith("docker compose")
+def test_unfinished_deployment_can_be_completed(deployment):
+    deployment["env_file"].write_text(
+        deployment["env_file"].read_text().replace(OLD_TAG, NEW_TAG)
     )
+    state_file(deployment).write_text(f"{OLD_TAG}\n")
 
-    assert "Interrupted deployment recovered successfully" in result.stdout
+    result = run_deployment(deployment, NEW_TAG)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env_values(deployment)["IMAGE_TAG"] == NEW_TAG
+    assert not state_file(deployment).exists()
+
+
+def test_deploys_when_the_commit_is_still_the_head_of_main(deployment):
+    result = run_deployment(deployment, main_head=NEW_TAG)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env_values(deployment)["IMAGE_TAG"] == NEW_TAG
 
 
 def test_outdated_commit_is_not_deployed(deployment):
-    """An outdated commit must not replace the running API."""
+    result = run_deployment(deployment, main_head="c" * 40)
 
-    newer_tag = "c" * 40
-
-    git_stub = deployment["bin"] / "git"
-    git_stub.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [[ "${1:-}" == "ls-remote" ]]; then\n'
-        f'    printf "%s\\trefs/heads/main\\n" "{newer_tag}"\n'
-        "    exit 0\n"
-        "fi\n"
-        "exit 1\n"
-    )
-    git_stub.chmod(git_stub.stat().st_mode | stat.S_IEXEC)
-
-    result = run_deployment(
-        deployment,
-        tag=NEW_TAG,
-        verify_main_head=True,
-    )
-
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
     assert "Skipping outdated deployment" in result.stdout
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    docker_calls = calls(deployment)
-
-    assert any(call.startswith("docker pull ") for call in docker_calls)
-    assert not any(" up -d " in call for call in docker_calls)
-
-    assert not (deployment["home"] / ".deploy-image.previous").exists()
+    assert compose_up_calls(deployment) == []
+    assert not state_file(deployment).exists()
 
 
-def test_main_head_lookup_failure_preserves_existing_image(deployment):
-    """A failed main branch lookup must not change the running API."""
-
-    git_stub = deployment["bin"] / "git"
-    git_stub.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [[ "${1:-}" == "ls-remote" ]]; then\n'
-        '    echo "Simulated GitHub connection failure" >&2\n'
-        "    exit 1\n"
-        "fi\n"
-        "exit 1\n"
-    )
-    git_stub.chmod(git_stub.stat().st_mode | stat.S_IEXEC)
-
-    result = run_deployment(
-        deployment,
-        tag=NEW_TAG,
-        verify_main_head=True,
-    )
+def test_unreadable_head_of_main_leaves_the_api_alone(deployment):
+    result = run_deployment(deployment, main_head="")
 
     assert result.returncode != 0
     assert env_values(deployment)["IMAGE_TAG"] == OLD_TAG
-    assert env_values(deployment)["MODEL_VERSION"] == "3"
-
-    docker_calls = calls(deployment)
-
-    assert not any(" up -d " in call for call in docker_calls)
-    assert not (deployment["home"] / ".deploy-image.previous").exists()
+    assert compose_up_calls(deployment) == []

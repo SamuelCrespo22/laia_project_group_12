@@ -179,6 +179,26 @@ sudo chown 10001:10001 /opt/flight-delay/reports
 
 Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`.
 
+The API mounts that folder read-only at `/reports` (`REPORTS_DIR`) and, on
+every scrape of `/metrics`, turns the latest report of each mode into gauges
+for Prometheus and the alerts (`src/monitoring/report_metrics.py`):
+
+| Gauge | Labels | Value |
+| :--- | :--- | :--- |
+| `flight_delay_macro_f1` | `mode`, `window` | Macro F1 `overall`, of the `last_day` and of the `last_round` |
+| `flight_delay_class_recall` | `mode`, `window`, `class` | Recall of each class; a drop in `severe_delay` can hide behind a stable Macro F1 |
+| `flight_delay_accuracy` | `mode`, `window` | Context for the dashboard only: always `on_time` already scores about 0.79 |
+| `flight_delay_auc_ovr` | `mode`, `window` | Mean one-vs-rest AUC, when probabilities were logged |
+| `flight_delay_labelled_flights` | `mode`, `window` | Labelled flights behind each score |
+| `flight_delay_degraded_subgroups` | `mode`, `column` | Degraded airlines (`OP_UNIQUE_CARRIER`) or airports (`ORIGIN`, `DEST`) |
+| `flight_delay_worst_subgroup_macro_f1` | `mode`, `column` | Lowest Macro F1 among the airlines or airports with enough flights |
+| `flight_delay_report_skipped` | `report`, `mode`, `reason` | Entries the report could not use (unreadable lines, labels without predictions, rounds awaiting labels, ...) |
+| `flight_delay_report_timestamp_seconds` | `report`, `mode` | When the report was generated; stale or absent means the job stopped |
+
+A missing or malformed report gives no series and never breaks `/metrics`.
+The CD workflow does not copy `compose.vm2.yml`, so after this change copy it
+to `/home/mlops/flight-delay/` and recreate the API once.
+
 ## MLflow upgrades on VM 1
 
 MLflow migrates its database schema in one direction only, so upgrade a

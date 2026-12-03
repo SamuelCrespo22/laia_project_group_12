@@ -11,10 +11,14 @@ services:
       MODEL_PATH: /app/models/model.joblib
       MODEL_VERSION: ${MODEL_VERSION:-unknown}
       TRAFFIC_DIR: /app/logs/traffic
+      REPORTS_DIR: /reports
     volumes:
       - /opt/flight-delay/models:/app/models:ro
       # /classify and /labels traffic; must be writable by UID 10001
       - /opt/flight-delay/traffic:/app/logs/traffic
+      # Monitoring reports, read for the /metrics gauges. Not /app/reports,
+      # where the cron jobs mount the same folder read-write.
+      - /opt/flight-delay/reports:/reports:ro
     restart: unless-stopped
 
   prometheus:

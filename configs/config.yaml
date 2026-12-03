@@ -180,6 +180,8 @@ serving:
   fallback_class: "on_time"
   # /classify and /labels traffic, one folder per mode. TRAFFIC_DIR overrides it.
   traffic_dir: "logs/traffic"
+  # Monitoring reports served as gauges on /metrics. REPORTS_DIR overrides it.
+  reports_dir: "reports"
   host: "0.0.0.0"
   port: 8000
 

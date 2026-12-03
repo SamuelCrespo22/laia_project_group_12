@@ -7,7 +7,7 @@ an issue yet is described here.
 | Milestone | Due | Goal | Status |
 | :--- | :--- | :--- | :--- |
 | 1. Data pipeline | 25 Oct | Ingestion, EDA, leakage prevention, splits | Done (DVC bonus open) |
-| 2. Checkpoint (5% of the grade) | 10 Nov | Baseline model, code and experiment versioning, CI/CD, containerized training and serving, endpoint registration | Done, except the #10 evidence |
+| 2. Checkpoint (5% of the grade) | 10 Nov | Baseline model, code and experiment versioning, CI/CD, containerized training and serving, endpoint registration | Done |
 | 3. Production serving | 24 Nov | Self-hosted runners, persistent MLflow, automated deployment | Late: VM 2 runner and image deployment done; VM 1 retraining missing |
 | 4. Monitoring | 5 Dec | System metrics, drift, subgroup performance, alerts | Half: metrics and label evaluation done; drift and alerts missing |
 | 5. Final submission (95% of the grade) | **11 Dec** | Complete system, report, assessments, individual defenses | Report not started |
@@ -33,7 +33,7 @@ form everywhere.
 | Inference service in Docker (3B) | Done | `docker/Dockerfile`, image on GHCR per commit |
 | Automated deployment of the service **and its model** via CI/CD (3B, 6A) | Partial | Image: `deploy-vm2` job in `cd.yml` on every merge to `main` (PR #40). Model: `deploy_model.sh` cron on VM 2, outside GitHub Actions |
 | `/classify` batch contract, validation, unseen categories (3B) | Done | `src/api/`, leaderboard contract with `/labels` |
-| Endpoint registration (3B) | Done, PR pending | #10: smoke test passed against model version 3; URL and version in `docs/docker_packaging.md` |
+| Endpoint registration (3B) | Done | #10 (PR #51): smoke test passed against model version 3; URL and version in `docs/docker_packaging.md` |
 | Overall performance monitoring (3C) | Done | `src/monitoring/performance.py` (Macro F1, AUC, confusion matrix) |
 | Subgroup performance, airlines and origin airports (3C) | Done | Degraded subgroups flagged over the last 7 days |
 | Input feature drift detection (3C) | **Missing** | 4.2 |
@@ -69,7 +69,7 @@ is weak until drift and alerts exist.
 | 2.3 | `/classify` with the real model | #7 | Done |
 | 2.4 | Docker images | #8 | Done |
 | 2.5 | CI/CD workflows | #9 | Done (training workflow broken, see 3.4) |
-| 2.6 | Endpoint registration | #10 | Registered at `http://10.17.0.176:8080/classify` and scored; smoke test passed against model version 3. To close: merge the PR |
+| 2.6 | Endpoint registration | #10 | Registered at `http://10.17.0.176:8080/classify` and scored; smoke test passed against model version 3. Done (PR #51) |
 | 2.7 | VM provisioning and first deployment | #14 | Done |
 
 ## Milestone 3
@@ -112,7 +112,6 @@ Required work comes first; bonuses only once 4.2 and 4.4 are merged.
 
 | Days | Work | Ids |
 | :--- | :--- | :--- |
-| 1–2 Dec | Close #10: run the smoke test over the VPN, fill in the model version, merge | 2.6 |
 | 2–3 Dec | Script that imports a Colab run into MLflow | 3.5 |
 | 2–4 Dec | VM 1 runner and a working `training.yml` (retraining only); commit `backup_mlflow.sh` | 3.4, 3.1 |
 | 3–4 Dec | One CI/CD workflow | 3.6 |

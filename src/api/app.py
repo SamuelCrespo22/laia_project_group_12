@@ -18,7 +18,7 @@ from src.api.schemas import (
     PredictionResponse,
 )
 from src.data.preprocessor import CLASSES, DEFAULT_CONFIG_PATH
-from src.monitoring import metrics
+from src.monitoring import metrics, report_metrics
 from src.monitoring.traffic import TrafficLog, normalize_mode, utc_now
 
 logging.basicConfig(level=logging.INFO)
@@ -36,6 +36,7 @@ def serving_settings() -> dict:
         "version": os.environ.get("MODEL_VERSION") or "unknown",
         "fallback_class": config["fallback_class"],
         "traffic_dir": Path(os.environ.get("TRAFFIC_DIR") or config["traffic_dir"]),
+        "reports_dir": Path(os.environ.get("REPORTS_DIR") or config["reports_dir"]),
     }
 
 
@@ -58,6 +59,7 @@ async def lifespan(service: FastAPI):
     service.state.fallback_class = settings["fallback_class"]
     service.state.traffic = TrafficLog(settings["traffic_dir"])
     metrics.set_model(settings["name"], settings["version"])
+    report_metrics.watch(settings["reports_dir"])
     logger.info("Loaded model %s %s", settings["name"], settings["version"])
     yield
 

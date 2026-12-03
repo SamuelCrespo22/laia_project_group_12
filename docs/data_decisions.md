@@ -155,11 +155,52 @@ origin airports, 0.44% of flights; `0.001` would have grouped 256 airports and
 native scikit-learn components in `factory.py`, and it was removed on
 1 December 2026 so that this document describes the model that is deployed.
 
+## Drift detection (#46)
+
+`python -m src.monitoring.reference` builds `data/reference/drift_reference.json`
+from the published train split (2022-01-01 to 2023-07-01, 9,811,971 flights),
+through the same feature step as training. `src.monitoring.drift` compares
+each round and each day of live traffic with it (`monitoring.drift` in the
+config).
+
+- **Measure:** Population Stability Index, `sum((a - e) * ln(a / e))` over
+  buckets, with empty buckets floored at 0.0001. Numeric features use the
+  training deciles; categorical features use their training categories, with
+  those below 0.5% pooled into `<other>` (49 airports remain, all 17 carriers)
+  and values never seen in training in `<unseen>`.
+- **Features:** `CRS_DEP_TIME`, `CRS_ARR_TIME`, `CRS_ELAPSED_TIME`, `DISTANCE`,
+  `OP_UNIQUE_CARRIER`, `ORIGIN`, `DEST`. Calendar fields are left out: live
+  dates are always outside the training months.
+- **Limits:** PSI 0.10 is a warning and 0.25 is drift, the usual convention,
+  checked against the data. The reference script computes the PSI of every day
+  of the validation and test splits (the six months after training) against
+  train. Daily median / 95th percentile / maximum:
+
+  | Feature | Validation (Jul–Sep 2023) | Test (Oct–Dec 2023) |
+  | :--- | :--- | :--- |
+  | Numeric features | 0.002 / 0.012 / 0.023 | 0.002 / 0.021 / 0.314 |
+  | `ORIGIN`, `DEST` | 0.005 / 0.021 / 0.062 | 0.005 / 0.018 / 0.024 |
+  | `OP_UNIQUE_CARRIER` | 0.103 / 0.134 / 0.145 | 0.103 / 0.130 / 0.163 |
+  | True classes (context) | 0.021 / 0.093 / 0.191 | 0.041 / 0.138 / 0.290 |
+
+  Normal days stay well below 0.10, and 0.25 was crossed on one day out of
+  184. The carrier mix sits at warning level throughout: a real change in
+  airline shares after June 2023, which retraining on newer data would absorb.
+- **Unseen values:** more than 5% unseen values in a categorical feature is
+  drift on its own, since the model maps them to an unknown category.
+- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`,
+  so ORIGIN's ~50 buckets give ~0.1 at 500 flights. Windows below 2,000
+  flights (~0.025 noise) are reported without a verdict.
+- **Predictions:** the share of each predicted class is reported, without a
+  verdict: the true class mix already moves from day to day with the weather
+  (table above), and a class-weighted model does not predict the training
+  shares.
+
 ## Known gaps
 
-- The reference statistics in `data/reference/` cover 2022 only (6,532,012 eligible
-  flights), while training runs to June 2023. The `eda` block in the config sets
-  that period.
+- `data/reference/train_feature_statistics.json` (EDA) covers 2022 only
+  (6,532,012 eligible flights); drift uses `drift_reference.json`, which covers
+  the whole train split.
 - The notebook's export cell writes a different format and includes cancelled
   flights, so re-running it would replace the current reference file.
 - The reference file covers fewer columns than `eda.reference_features`.

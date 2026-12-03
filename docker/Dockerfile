@@ -21,6 +21,8 @@ RUN pip install --no-cache-dir \
 # Copy application code and configuration
 COPY src/ /app/src/
 COPY configs/ /app/configs/
+# Training statistics for the drift job (python -m src.monitoring.drift)
+COPY data/reference/ /app/data/reference/
 
 # Create a non-root user, who owns the /classify and /labels traffic folder
 RUN useradd --create-home --uid 10001 appuser \

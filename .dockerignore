@@ -21,7 +21,9 @@ notebooks/
 tests/
 
 # Local datasets and generated artifacts
-data/
+data/*
+# The drift job runs in the serving image and needs the training reference.
+!data/reference/
 models/
 reports/
 mlruns/

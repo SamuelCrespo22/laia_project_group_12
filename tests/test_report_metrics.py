@@ -123,3 +123,24 @@ def test_reports_dir_comes_from_the_environment(monkeypatch):
     assert serving_settings()["reports_dir"].as_posix() == "reports"
     monkeypatch.setenv("REPORTS_DIR", "/reports")
     assert serving_settings()["reports_dir"].as_posix() == "/reports"
+
+
+def test_drift_report_becomes_gauges(traffic_dir, reports_dir):
+    from tests.test_drift import like_training, log_round
+    from tests.test_drift import report as drift_report
+
+    distances, origins, classes = like_training()
+    log_round(traffic_dir, "same", distances, origins, classes)
+    log_round(traffic_dir, "shifted", [3000] * 100, ["XYZ"] * 100, ["on_time"] * 100)
+    folder = reports_dir / "drift" / "live"
+    folder.mkdir(parents=True)
+    (folder / "drift.json").write_text(json.dumps(drift_report(traffic_dir)))
+
+    last_round = {"mode": "live", "window": "last_round"}
+    assert gauge("flight_delay_drifted_features", **last_round) == 2
+    assert gauge("flight_delay_drift_psi", **last_round, feature="DISTANCE") > 0.25
+    assert gauge("flight_delay_unseen_share", **last_round, feature="ORIGIN") == 1.0
+    on_time = gauge("flight_delay_predicted_share", **last_round, **{"class": ON})
+    assert on_time == 1.0
+    assert gauge("flight_delay_drift_flights", mode="live", window="last_day") == 200
+    assert gauge("flight_delay_report_timestamp_seconds", report="drift", mode="live")

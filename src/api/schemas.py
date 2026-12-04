@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Any, List, Literal, Optional
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
@@ -72,3 +73,15 @@ class LabelsDelivery(BaseModel):
 class LabelsReceipt(BaseModel):
     status: Literal["received"] = "received"
     request_id: Optional[str] = None
+
+
+class PeriodRequest(BaseModel):
+    """Inclusive BTS service dates with optional scheduled-flight filters."""
+
+    model_config = ConfigDict(extra="forbid")
+    start_date: date
+    end_date: date
+    carrier: str | None = Field(default=None, pattern=r"^[A-Z0-9]{2,3}$")
+    origin: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    destination: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    allow_partial: bool = False

@@ -114,8 +114,9 @@ COLUMNS: tuple[ColumnSpec, ...] = (
     # Carrier
     ColumnSpec("OP_UNIQUE_CARRIER", "code", "Reporting_Airline", request="required"),
     ColumnSpec("OP_CARRIER_AIRLINE_ID", "int", "DOT_ID_Reporting_Airline"),
-    # The recorded tail is the aircraft that actually flew; swaps happen up to departure.
-    _post("TAIL_NUM", "code", "Tail_Number"),
+    # The leaderboard sends the assigned tail with each flight, so it is known
+    # at prediction time. Swaps can still happen up to departure.
+    ColumnSpec("TAIL_NUM", "code", "Tail_Number"),
     ColumnSpec("OP_CARRIER_FL_NUM", "int", "Flight_Number_Reporting_Airline", min=1),
     # Origin
     ColumnSpec("ORIGIN_AIRPORT_ID", "int", "OriginAirportID"),

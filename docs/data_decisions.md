@@ -47,7 +47,10 @@ the leaderboard scores a batch as a whole and needs one class per instance:
 numbers count as missing. Only a malformed request (broken JSON, no `instances`
 list) returns 400.
 
-`TAIL_NUM` counts as post-departure because aircraft swaps happen up to departure.
+`TAIL_NUM` is accepted as a pre-departure field: the leaderboard sends the
+assigned aircraft with each flight, so it is known when the prediction is made.
+Aircraft swaps can still happen up to departure. The baseline model does not
+use it (it is not in `feature_allowlist`).
 `CANCELLED` and `DIVERTED` are outcomes, used only for filtering.
 
 ## Preprocessing (#3)

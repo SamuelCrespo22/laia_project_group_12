@@ -26,7 +26,7 @@ NEW_TAG = "b" * 40
 STUBS = {
     "docker": r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
-tag=$(sed -n 's/^IMAGE_TAG=//p' .env)
+tag=${IMAGE_TAG:-$(sed -n 's/^IMAGE_TAG=//p' .env)}
 case "$1" in
     pull) [[ ! -f "$STUB_DIR/pull_fails" ]] ;;
     compose)
@@ -145,6 +145,31 @@ def assert_rolled_back(deployment, result):
     assert "Rollback succeeded" in result.stdout
     assert len(compose_up_calls(deployment)) == 2
     assert not state_file(deployment).exists()
+
+
+@pytest.mark.parametrize("unhealthy", [False, True])
+def test_cd_installs_operational_files_and_restores_them_on_failure(
+    deployment, monkeypatch, unhealthy
+):
+    monkeypatch.setenv("INSTALL_DEPLOY_CONFIG", "1")
+    monkeypatch.setenv("IMAGE_TAG", NEW_TAG)
+    installer = deployment["home"] / "deploy_model.sh"
+    installer.write_text("# previous script\n")
+    if unhealthy:
+        (deployment["stubs"] / "unhealthy").write_text(NEW_TAG)
+    result = run_deployment(deployment)
+    compose = deployment["home"] / "compose.vm2.yml"
+    if unhealthy:
+        assert_rolled_back(deployment, result)
+        assert installer.read_text() == "# previous script\n"
+        assert compose.read_text() == "services: {}\n"
+    else:
+        assert result.returncode == 0, result.stderr
+        assert (
+            installer.read_bytes() == SCRIPT.with_name("deploy_model.sh").read_bytes()
+        )
+        assert "NODRIFT_MODEL_ROOT" in compose.read_text()
+    assert not (deployment["home"] / ".deploy-config.previous").exists()
 
 
 def test_successful_deployment(deployment):

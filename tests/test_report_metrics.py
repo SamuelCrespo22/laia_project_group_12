@@ -126,21 +126,46 @@ def test_reports_dir_comes_from_the_environment(monkeypatch):
 
 
 def test_drift_report_becomes_gauges(traffic_dir, reports_dir):
-    from tests.test_drift import like_training, log_round
+    from tests.test_drift import EVENING, flights, log_day, log_round
     from tests.test_drift import report as drift_report
 
-    distances, origins, classes = like_training()
-    log_round(traffic_dir, "same", distances, origins, classes)
-    log_round(traffic_dir, "shifted", [3000] * 100, ["XYZ"] * 100, ["on_time"] * 100)
+    log_day(traffic_dir, "2024-02-01")
+    distances, _, dep = flights(EVENING)
+    log_round(traffic_dir, "shifted", distances, ["XYZ"] * 50, dep, "2024-02-02")
     folder = reports_dir / "drift" / "live"
     folder.mkdir(parents=True)
     (folder / "drift.json").write_text(json.dumps(drift_report(traffic_dir)))
 
     last_round = {"mode": "live", "window": "last_round"}
-    assert gauge("flight_delay_drifted_features", **last_round) == 2
-    assert gauge("flight_delay_drift_psi", **last_round, feature="DISTANCE") > 0.25
+    assert gauge("flight_delay_drifted_features", **last_round) == 1
     assert gauge("flight_delay_unseen_share", **last_round, feature="ORIGIN") == 1.0
-    on_time = gauge("flight_delay_predicted_share", **last_round, **{"class": ON})
-    assert on_time == 1.0
-    assert gauge("flight_delay_drift_flights", mode="live", window="last_day") == 200
+    last_day = {"mode": "live", "window": "last_day"}
+    assert gauge("flight_delay_drifted_features", **last_day) == 0
+    assert gauge("flight_delay_drift_psi", **last_day, feature="DISTANCE") == (
+        pytest.approx(0, abs=1e-9)
+    )
+    assert gauge("flight_delay_predicted_share", **last_day, **{"class": ON}) == 1.0
+    assert gauge("flight_delay_drift_flights", **last_day) == 100
     assert gauge("flight_delay_report_timestamp_seconds", report="drift", mode="live")
+
+
+def test_label_shift_becomes_gauges(traffic_dir, reports_dir):
+    from src.monitoring.performance import build_report
+    from tests.test_performance import LABEL_REFERENCE, LABEL_SETTINGS, NOW, label_round
+
+    label_round(traffic_dir, "AA")
+    label_round(traffic_dir, "UA")
+    write(
+        reports_dir,
+        build_report(
+            traffic_dir, "live", 100, 0.10, 7, NOW, LABEL_REFERENCE, LABEL_SETTINGS
+        ),
+    )
+
+    carriers = {"mode": "live", "column": "OP_UNIQUE_CARRIER"}
+    assert gauge("flight_delay_label_shifted_groups", **carriers) == 1
+    assert gauge("flight_delay_label_psi", **carriers) > LABEL_SETTINGS["psi_limit"]
+    assert gauge("flight_delay_label_psi", mode="live", column="all") >= 0
+    # Airports have no training shares in this reference: no row, no maximum.
+    assert gauge("flight_delay_label_shifted_groups", mode="live", column="ORIGIN") == 0
+    assert gauge("flight_delay_label_psi", mode="live", column="ORIGIN") is None

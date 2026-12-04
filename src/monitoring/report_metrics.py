@@ -9,7 +9,7 @@ that stopped.
 
 Labels have fixed values: ``mode`` is normalized, ``window`` is ``overall``,
 ``last_day`` or ``last_round``, ``class`` is one of the three classes,
-``column`` is one of the subgroup columns, ``feature`` one of the drift
+``column`` is one of the subgroup columns (or ``all`` for label shift), ``feature`` one of the drift
 features and ``reason`` one of SKIP_REASONS.
 """
 
@@ -24,7 +24,7 @@ from prometheus_client.core import REGISTRY, GaugeMetricFamily
 from prometheus_client.registry import Collector
 
 from src.data.preprocessor import CLASSES
-from src.monitoring.performance import GROUPS
+from src.monitoring.performance import ALL, GROUPS
 from src.monitoring.traffic import MODES, UNKNOWN_MODE
 
 logger = logging.getLogger("flight-delay-api")
@@ -88,6 +88,16 @@ GAUGES = {
         "Lowest Macro F1 among the airlines or airports with enough flights",
         ["mode", "column"],
     ),
+    "label_psi": (
+        "PSI of the true class shares against training in the same months, over "
+        "the subgroup window: all flights (column all) or the most shifted "
+        "airline or airport",
+        ["mode", "column"],
+    ),
+    "label_shifted_groups": (
+        "Airlines or airports whose true class shares reached the label-shift limit",
+        ["mode", "column"],
+    ),
     "drift_psi": (
         "Population Stability Index against the train split",
         ["mode", "window", "feature"],
@@ -101,7 +111,7 @@ GAUGES = {
         ["mode", "window", "class"],
     ),
     "drifted_features": (
-        "Features past the drift limits, in windows with enough flights",
+        "Model input features past the drift limits, in windows with enough " "flights",
         ["mode", "window"],
     ),
     "drift_flights": ("Live flights behind the drift window", ["mode", "window"]),
@@ -139,6 +149,15 @@ def performance_samples(mode, report):
         if scored:
             worst = min(g["macro_f1"] for g in scored)
             yield "worst_subgroup_macro_f1", [mode, column], worst
+    shift = (report.get("label_shift") or {}).get("groups", [])
+    for column in (ALL, *GROUPS):
+        scored = [g for g in shift if g["column"] == column]
+        if scored:
+            yield "label_psi", [mode, column], max(g["psi"] for g in scored)
+        if column != ALL:
+            yield "label_shifted_groups", [mode, column], sum(
+                g["shifted"] for g in scored
+            )
 
 
 def drift_samples(mode, report):
@@ -151,10 +170,10 @@ def drift_samples(mode, report):
             yield "drift_psi", [*labels, feature], value
         for feature, value in result["unseen_share"].items():
             yield "unseen_share", [*labels, feature], value
-        for name in CLASSES:
-            yield "predicted_share", [*labels, name], result["predicted_share"].get(
-                name, 0.0
-            )
+        # Flight days report the predicted class shares; rounds do not.
+        predicted = result.get("predicted_share")
+        for name in CLASSES if predicted is not None else ():
+            yield "predicted_share", [*labels, name], predicted.get(name, 0.0)
         if result["drifted"] is not None:
             yield "drifted_features", labels, len(result["drifted"])
 

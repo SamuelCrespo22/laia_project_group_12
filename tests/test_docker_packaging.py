@@ -203,7 +203,7 @@ def test_dashboard_queries_only_metrics_the_api_exposes():
     dashboard = (
         MONITORING_DIR / "grafana/dashboards/flight-delay-api.json"
     ).read_text()
-    queried = set(re.findall(r"\b((?:flight_delay|http)_[a-z_]+)", dashboard))
+    queried = set(re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", dashboard))
     assert queried <= exposed, queried - exposed
 
 

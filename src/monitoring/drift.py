@@ -36,9 +36,9 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
 import yaml
 
 from src.api.inference import parse_instance

@@ -199,3 +199,84 @@ def test_api_traffic_is_evaluated_with_auc(traffic_dir):
     assert result["overall"]["macro_f1"] == 1.0
     assert result["overall"]["auc_ovr_macro"] == 1.0
     assert result["subgroups"]["groups"][0]["value"] == "AA"
+
+
+# Training class shares in February: AA half on time, half severe; UA mostly
+# on time; JFK has none, so it gets no label-shift row.
+LABEL_REFERENCE = {
+    "all": {"all": {"2": [0.8, 0.15, 0.05]}},
+    "OP_UNIQUE_CARRIER": {"AA": {"2": [0.5, 0.0, 0.5]}, "UA": {"2": [0.9, 0.05, 0.05]}},
+}
+LABEL_SETTINGS = {"min_flights": 100, "psi_limit": 0.25}
+
+
+def label_round(traffic_dir, carrier, size=200, flight_day="2024-02-01"):
+    truth = [ON, SEVERE] * (size // 2)
+    instances = [
+        {"OP_UNIQUE_CARRIER": carrier, "ORIGIN": "JFK", "FL_DATE": flight_day}
+    ] * size
+    log(traffic_dir, carrier, truth, truth, instances=instances)
+
+
+def test_label_shift_compares_each_group_with_the_same_months(traffic_dir):
+    label_round(traffic_dir, "AA")
+    label_round(traffic_dir, "UA")
+    label_round(traffic_dir, "DL", size=50)
+
+    built = build_report(
+        traffic_dir, "live", 100, 0.10, 7, NOW, LABEL_REFERENCE, LABEL_SETTINGS
+    )
+
+    rows = {(g["column"], g["value"]): g for g in built["label_shift"]["groups"]}
+    # DL is below min_flights; JFK and the destination have no training shares.
+    assert set(rows) == {
+        ("all", "all"),
+        ("OP_UNIQUE_CARRIER", "AA"),
+        ("OP_UNIQUE_CARRIER", "UA"),
+    }
+    assert rows[("OP_UNIQUE_CARRIER", "AA")]["psi"] == pytest.approx(0, abs=1e-3)
+    assert not rows[("OP_UNIQUE_CARRIER", "AA")]["shifted"]
+    assert rows[("OP_UNIQUE_CARRIER", "UA")]["shifted"]
+    assert rows[("OP_UNIQUE_CARRIER", "UA")]["training"][ON] == 0.9
+    assert rows[("all", "all")]["support"] == 450
+    markdown = render_markdown(built)
+    assert "1 airlines or airports at PSI 0.25 or more" in markdown
+    assert "- OP_UNIQUE_CARRIER UA: PSI" in markdown
+    assert report(traffic_dir)["label_shift"] is None
+
+
+def test_training_label_shares_and_their_calibration():
+    from collections import Counter
+
+    import pandas as pd
+
+    from src.monitoring.reference import calibrate_labels, label_shares
+
+    counts = Counter(
+        {
+            ("OP_UNIQUE_CARRIER", "AA", 2, ON): 150,
+            ("OP_UNIQUE_CARRIER", "AA", 2, SEVERE): 50,
+            ("OP_UNIQUE_CARRIER", "UA", 2, ON): 99,
+        }
+    )
+    shares = label_shares(counts)
+    # UA has too few training flights for shares of its own.
+    assert shares == {"OP_UNIQUE_CARRIER": {"AA": {"2": [0.75, 0.0, 0.25]}}}
+
+    days = [f"2024-02-{day:02d}" for day in range(1, 15)]
+    frame = pd.DataFrame(
+        {
+            "FL_DATE": days * 20,
+            "MONTH": 2,
+            "OP_UNIQUE_CARRIER": "AA",
+            "ORIGIN": "JFK",
+            "DEST": "LAX",
+            "label": [ON] * 210 + [SEVERE] * 70,
+        }
+    )
+    summary = calibrate_labels(
+        frame, LABEL_REFERENCE, {**LABEL_SETTINGS, "min_flights": 10}, 7
+    )
+    assert summary["n_windows"] == 2
+    assert summary["psi"]["OP_UNIQUE_CARRIER"]["max"] > 0
+    assert set(summary["psi"]) == {"all", "OP_UNIQUE_CARRIER"}

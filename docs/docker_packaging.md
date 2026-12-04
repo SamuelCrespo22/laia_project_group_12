@@ -197,10 +197,12 @@ for Prometheus and the alerts (`src/monitoring/report_metrics.py`):
 | `flight_delay_degraded_subgroups` | `mode`, `column` | Degraded airlines (`OP_UNIQUE_CARRIER`) or airports (`ORIGIN`, `DEST`) |
 | `flight_delay_worst_subgroup_macro_f1` | `mode`, `column` | Lowest Macro F1 among the airlines or airports with enough flights |
 | `flight_delay_report_skipped` | `report`, `mode`, `reason` | Entries the report could not use (unreadable lines, labels without predictions, rounds awaiting labels, ...) |
-| `flight_delay_drift_psi` | `mode`, `window`, `feature` | PSI of each feature against the train split, for the `last_day` and `last_round` |
-| `flight_delay_unseen_share` | `mode`, `window`, `feature` | Share of carriers or airports never seen in training |
-| `flight_delay_drifted_features` | `mode`, `window` | Features past the drift limits; absent when the window has under 2,000 flights |
-| `flight_delay_predicted_share` | `mode`, `window`, `class` | Share of each predicted class |
+| `flight_delay_label_psi` | `mode`, `column` | Label shift over the 7-day window, against training in the same months: all flights (`column="all"`) or the most shifted airline or airport |
+| `flight_delay_label_shifted_groups` | `mode`, `column` | Airlines or airports whose true class shares reached the 0.25 label-shift limit |
+| `flight_delay_drift_psi` | `mode`, `window`, `feature` | PSI of each feature: `last_day` is the latest complete flight day against the same month and weekday in training, `last_round` the latest round against the same departure hours. The dashboard hides the features that differ by construction (month, weekday; per round, departure and arrival times) |
+| `flight_delay_unseen_share` | `mode`, `window`, `feature` | Share of values of a categorical feature never seen in training |
+| `flight_delay_drifted_features` | `mode`, `window` | Input features of the served model past the drift limits; absent under 2,000 flights (day) or 500 (round) |
+| `flight_delay_predicted_share` | `mode`, `window`, `class` | Share of each predicted class, per flight day |
 | `flight_delay_drift_flights` | `mode`, `window` | Live flights behind the drift window |
 | `flight_delay_report_timestamp_seconds` | `report`, `mode` | When the report was generated; stale or absent means the job stopped |
 

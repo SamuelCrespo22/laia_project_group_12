@@ -20,6 +20,9 @@ dvc>=3.40.0
 
 # API Serving & Validation
 fastapi>=0.110.0
+# opentelemetry 1.46 breaks FastAPI's native telemetry (get_logger signature)
+opentelemetry-api<1.46
+opentelemetry-sdk<1.46
 uvicorn[standard]>=0.28.0
 pydantic>=2.6.0
 

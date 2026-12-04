@@ -9,7 +9,7 @@ an issue yet is described here.
 | 1. Data pipeline | 25 Oct | Ingestion, EDA, leakage prevention, splits | Done (DVC bonus open) |
 | 2. Checkpoint (5% of the grade) | 10 Nov | Baseline model, code and experiment versioning, CI/CD, containerized training and serving, endpoint registration | Done |
 | 3. Production serving | 24 Nov | Self-hosted runners, persistent MLflow, automated deployment | Late: VM 2 runner and image deployment done; VM 1 retraining missing |
-| 4. Monitoring | 5 Dec | System metrics, drift, subgroup performance, alerts | Half: metrics and label evaluation done; drift and alerts missing |
+| 4. Monitoring | 5 Dec | System metrics, drift, subgroup performance, alerts | Metrics, label evaluation and drift done; alerts missing |
 | 5. Final submission (95% of the grade) | **11 Dec** | Complete system, report, assessments, individual defenses | Report not started |
 
 **Definition of done:** a dedicated branch and a reviewed pull request with
@@ -36,7 +36,7 @@ form everywhere.
 | Endpoint registration (3B) | Done | #10 (PR #51): smoke test passed against model version 3; URL and version in `docs/docker_packaging.md` |
 | Overall performance monitoring (3C) | Done | `src/monitoring/performance.py` (Macro F1, AUC, confusion matrix) |
 | Subgroup performance, airlines and origin airports (3C) | Done | Degraded subgroups flagged over the last 7 days |
-| Input feature drift detection (3C) | **Missing** | 4.2 |
+| Input feature drift detection (3C) | Done | `src/monitoring/drift.py`: PSI per round and day against the train split, limits calibrated on Jul–Dec 2023 (`docs/data_decisions.md`) |
 | Alerting strategy, defined and demonstrated (3C) | **Missing** | 4.4; `prometheus.yml` has no rules |
 | System monitoring dashboard (4, 6A) | Done | Prometheus and Grafana on VM 2 (#22) |
 | Continuous training (bonus) | Missing | 5.2 |
@@ -45,8 +45,8 @@ form everywhere.
 
 By grading dimension (20% each): model training and code versioning are
 strong; experiment versioning is strong; **CI/CD automation** is weak until
-training and deployment run from GitHub Actions; **deployment and monitoring**
-is weak until drift and alerts exist.
+training runs from GitHub Actions; **deployment and monitoring** is weak until
+alerts exist.
 
 ## Milestone 1
 
@@ -89,13 +89,13 @@ is weak until drift and alerts exist.
 | Id | Work | GitHub | Status | Done when |
 | :--- | :--- | :--- | :--- | :--- |
 | 4.1 | Prometheus and Grafana | #22 | Done | |
-| 4.2 | Input drift detection | #46 | Not started | Per round, live inputs are compared with the training reference (`data/reference/`), e.g. PSI for numeric features and share shifts for carrier, origin and destination, including unseen categories. Results go to a report and to Prometheus gauges |
+| 4.2 | Input drift detection | #46 (PRs #53, #54) | Done | Per round, live inputs are compared with the training reference (`data/reference/`), e.g. PSI for numeric features and share shifts for carrier, origin and destination, including unseen categories. Results go to a report and to Prometheus gauges |
 | 4.3 | Delayed-label evaluation | #39 (PR) | Done | Macro F1, AUC and confusion matrix per round; degraded airlines and airports flagged |
 | 4.4 | Alerting | #47 | Not started | Prometheus rules (or Grafana alerts) for latency, 5xx rate, fallback rate, drift and Macro F1 drops, overall and per subgroup; one alert demonstrated firing, with screenshots for the report |
 
-4.2 and 4.4 share one piece: the periodic jobs on VM 2 (performance and drift)
-must publish their results where Prometheus can read them, for example a
-gauge file served by the API or a Pushgateway.
+The performance and drift reports reach Prometheus as gauges on the API's
+`/metrics` (#53, #54), listed in `docs/docker_packaging.md` and shown in
+Grafana; 4.4 writes its alert rules on them.
 
 ## Milestone 5
 
@@ -115,7 +115,6 @@ Required work comes first; bonuses only once 4.2 and 4.4 are merged.
 | 2–3 Dec | Script that imports a Colab run into MLflow | 3.5 |
 | 2–4 Dec | VM 1 runner and a working `training.yml` (retraining only); commit `backup_mlflow.sh` | 3.4, 3.1 |
 | 3–4 Dec | One CI/CD workflow | 3.6 |
-| 2–5 Dec | Drift detection with its report and Prometheus gauges | 4.2 |
 | 4–6 Dec | Alert rules and a demonstrated alert | 4.4 |
 | 6–8 Dec | Bonus, only if 4.2 and 4.4 are merged: CT with DVC | 5.2, 5.1 |
 | **8 Dec** | **Feature freeze**: only fixes and documentation afterwards | |

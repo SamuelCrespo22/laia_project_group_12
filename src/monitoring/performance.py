@@ -7,6 +7,13 @@ last ``window_days`` is more than ``degradation_margin`` below the overall score
 of that window are flagged. Subgroups need the inputs, which only live traffic
 keeps; AUC needs the class probabilities the API logs.
 
+Label shift: over the same window, the true class shares of all flights and of
+each airline and airport with enough flights are compared (PSI) with the
+training flights of the same group in the same months, from the drift
+reference. It explains a change in Macro F1 (a group that became more or less
+punctual) but is no alert on its own: the shares move with the weather, and
+the limit comes from the calibration in ``src.monitoring.reference``.
+
 Usage: python -m src.monitoring.performance --mode live
 """
 
@@ -23,11 +30,13 @@ import yaml
 from sklearn.metrics import confusion_matrix, f1_score, roc_auc_score
 
 from src.data.preprocessor import CLASSES, DEFAULT_CONFIG_PATH
+from src.monitoring.psi import psi, shares
 from src.monitoring.traffic import normalize_mode
 
 GROUPS = ("OP_UNIQUE_CARRIER", "ORIGIN", "DEST")
 PROBABILITIES = [f"p_{name}" for name in CLASSES]
 COLUMNS = ["request_id", "predicted_at", "model_version", "label", "prediction"]
+ALL = "all"  # the label-shift row of the whole window
 
 
 def read(directory, kind, skipped):
@@ -50,6 +59,12 @@ def _aligned(values, size):
 def _group(value):
     text = "" if value is None else str(value).strip().upper()
     return text or "<missing>"
+
+
+def _month(value):
+    """Month of an ISO flight date, or None."""
+    text = "" if value is None else str(value)
+    return int(text[5:7]) if text[4:5] == "-" and text[5:7].isdigit() else None
 
 
 def flights(predictions, labels, skipped):
@@ -89,10 +104,13 @@ def flights(predictions, labels, skipped):
                 flight.update(
                     {column: _group(instance.get(column)) for column in GROUPS}
                 )
+                flight["month"] = _month(instance.get("FL_DATE"))
             rows.append(flight)
     skipped["awaiting_labels"] += len(predictions.keys() - labels.keys())
 
-    frame = pd.DataFrame(rows, columns=COLUMNS + PROBABILITIES + list(GROUPS))
+    frame = pd.DataFrame(
+        rows, columns=COLUMNS + PROBABILITIES + list(GROUPS) + ["month"]
+    )
     valid = frame["label"].isin(CLASSES) & frame["prediction"].isin(CLASSES)
     skipped["flights_with_unknown_classes"] += int((~valid).sum())
     return frame[valid]
@@ -145,7 +163,55 @@ def subgroups(frame, min_support, margin):
     return {"support": len(frame), "macro_f1": overall, "groups": groups}
 
 
-def build_report(traffic_dir, mode, min_support, margin, window_days, now=None):
+def expected_labels(reference, column, value, months):
+    """Training class shares of one group, weighted by month like the window."""
+    by_month = reference.get(column, {}).get(str(value), {})
+    mixed = Counter()
+    for month, weight in months.value_counts(normalize=True).items():
+        for name, share in zip(CLASSES, by_month.get(str(int(month)), [])):
+            mixed[name] += weight * share
+    return shares(mixed)
+
+
+def label_shift(frame, reference, settings):
+    """Label PSI of the whole window and of each airline and airport with
+    enough flights, against training in the same months; None without a
+    reference."""
+    if not reference:
+        return None
+    frame = frame.dropna(subset=["month", *GROUPS]).assign(**{ALL: ALL})
+    groups = []
+    for column in (ALL, *GROUPS):
+        for value, group in frame.groupby(column):
+            expected = expected_labels(reference, column, value, group["month"])
+            if len(group) < settings["min_flights"] or not expected:
+                continue
+            actual = shares(Counter(group["label"]))
+            value_psi = psi(expected, actual)
+            groups.append(
+                {
+                    "column": column,
+                    "value": value,
+                    "support": len(group),
+                    "psi": value_psi,
+                    "shares": {name: actual.get(name, 0.0) for name in CLASSES},
+                    "training": {name: expected.get(name, 0.0) for name in CLASSES},
+                    "shifted": value_psi >= settings["psi_limit"],
+                }
+            )
+    return {"settings": settings, "groups": groups}
+
+
+def build_report(
+    traffic_dir,
+    mode,
+    min_support,
+    margin,
+    window_days,
+    now=None,
+    label_reference=None,
+    label_settings=None,
+):
     mode = normalize_mode(mode)
     now = now or datetime.now(timezone.utc)
     skipped = Counter()
@@ -156,6 +222,7 @@ def build_report(traffic_dir, mode, min_support, margin, window_days, now=None):
         skipped,
     )
     since = (now - timedelta(days=window_days)).isoformat()
+    recent = frame[frame["predicted_at"] >= since]
     rounds = [
         {
             "request_id": request_id,
@@ -178,9 +245,8 @@ def build_report(traffic_dir, mode, min_support, margin, window_days, now=None):
             day: score(group)
             for day, group in frame.groupby(frame["predicted_at"].str[:10])
         },
-        "subgroups": subgroups(
-            frame[frame["predicted_at"] >= since], min_support, margin
-        ),
+        "subgroups": subgroups(recent, min_support, margin),
+        "label_shift": label_shift(recent, label_reference, label_settings),
         "skipped": {key: count for key, count in sorted(skipped.items()) if count},
     }
 
@@ -235,6 +301,23 @@ def render_markdown(report):
             f"- {g['column']} {g['value']}: Macro F1 {_number(g['macro_f1'])}, {g['support']} flights"
             for g in flagged
         ]
+    shift = report["label_shift"]
+    if shift and shift["groups"]:
+        whole = [g for g in shift["groups"] if g["column"] == ALL]
+        shifted = [g for g in shift["groups"] if g["shifted"] and g["column"] != ALL]
+        lines += [
+            "",
+            "Label shift against training, same months"
+            + (f" (whole window PSI {whole[0]['psi']:.3f})" if whole else "")
+            + f": {len(shifted)} airlines or airports at PSI "
+            f"{shift['settings']['psi_limit']:.2f} or more.",
+        ]
+        lines += [
+            f"- {g['column']} {g['value']}: PSI {g['psi']:.3f}, on time "
+            f"{g['shares']['on_time']:.3f} (training {g['training']['on_time']:.3f}), "
+            f"{g['support']} flights"
+            for g in sorted(shifted, key=lambda g: -g["psi"])
+        ]
     if report["skipped"]:
         lines += [
             "",
@@ -254,14 +337,26 @@ def main(argv=None):
     default_traffic = os.environ.get("TRAFFIC_DIR") or config["serving"]["traffic_dir"]
     parser.add_argument("--traffic-dir", type=Path, default=Path(default_traffic))
     parser.add_argument("--output", type=Path, default=Path("reports/performance"))
+
+    parser.add_argument(
+        "--reference",
+        type=Path,
+        default=Path(config["monitoring"]["drift"]["reference_path"]),
+    )
     args = parser.parse_args(argv)
 
+    labels = None
+    if args.reference.is_file():
+        reference = json.loads(args.reference.read_text(encoding="utf-8"))
+        labels = reference.get("labels")
     report = build_report(
         args.traffic_dir,
         args.mode,
         settings["min_subgroup_support"],
         settings["degradation_margin"],
         settings["window_days"],
+        label_reference=labels,
+        label_settings=settings["label_shift"],
     )
     folder = args.output / report["mode"]
     folder.mkdir(parents=True, exist_ok=True)

@@ -159,42 +159,104 @@ native scikit-learn components in `factory.py`, and it was removed on
 
 `python -m src.monitoring.reference` builds `data/reference/drift_reference.json`
 from the published train split (2022-01-01 to 2023-07-01, 9,811,971 flights),
-through the same feature step as training. `src.monitoring.drift` compares
-each round and each day of live traffic with it (`monitoring.drift` in the
-config).
+through the same feature step as training. `src.monitoring.drift` compares live
+traffic with it (`monitoring.drift` in the config).
 
+- **How the leaderboard sends flights:** every 30 minutes, a round of 1,000
+  flights of one flight day (`FL_DATE`, February 2024 so far), in departure
+  order: ~18 rounds cover one day. A round is therefore one slice of the day,
+  and compared with the whole train split its departure times always look
+  shifted (PSI ~7). Drift is measured at two levels:
+  - **Flight day**, once complete (a later day has started): against the
+    train flights of the same month and weekday (February Thursdays for
+    2024-02-01), since the calendar shapes the schedule.
+  - **Round:** against the train flights of the same departure-time blocks
+    (`DEP_TIME_BLK`), weighted like the round.
+- **Features:** every feature the model can train on (`feature_allowlist`)
+  except `FL_DATE`, which is always a new date: the four scheduled times and
+  distances (training deciles) and carrier, airports, time blocks, distance
+  group, month and weekday (categories). Features that differ by construction
+  are reported but never count for a verdict: `MONTH` and `DAY_OF_WEEK`
+  (PSI ~8–9 every day, against the whole split), and per round the departure
+  and arrival times and blocks. Of the rest, only the input columns of the
+  served model (read from `MODEL_PATH`) count; the others are context.
 - **Measure:** Population Stability Index, `sum((a - e) * ln(a / e))` over
-  buckets, with empty buckets floored at 0.0001. Numeric features use the
-  training deciles; categorical features use their training categories, with
-  those below 0.5% pooled into `<other>` (49 airports remain, all 17 carriers)
-  and values never seen in training in `<unseen>`.
-- **Features:** `CRS_DEP_TIME`, `CRS_ARR_TIME`, `CRS_ELAPSED_TIME`, `DISTANCE`,
-  `OP_UNIQUE_CARRIER`, `ORIGIN`, `DEST`. Calendar fields are left out: live
-  dates are always outside the training months.
+  buckets, with empty buckets floored at 0.0001. Categories below 0.5% of a
+  day (2% of a round) are pooled into `<other>`, and values never seen in
+  training go to `<unseen>`.
 - **Limits:** PSI 0.10 is a warning and 0.25 is drift, the usual convention,
-  checked against the data. The reference script computes the PSI of every day
-  of the validation and test splits (the six months after training) against
-  train. Daily median / 95th percentile / maximum:
+  checked against the data: the reference script compares every day of the
+  validation and test splits (the six months after training) with train,
+  whole and cut into 1,000-flight rounds in departure order. Median / 95th
+  percentile / maximum:
 
-  | Feature | Validation (Jul–Sep 2023) | Test (Oct–Dec 2023) |
+  | Feature | Day, Jul–Dec 2023 (184) | Round, Jul–Dec 2023 (3,377) |
   | :--- | :--- | :--- |
-  | Numeric features | 0.002 / 0.012 / 0.023 | 0.002 / 0.021 / 0.314 |
-  | `ORIGIN`, `DEST` | 0.005 / 0.021 / 0.062 | 0.005 / 0.018 / 0.024 |
-  | `OP_UNIQUE_CARRIER` | 0.103 / 0.134 / 0.145 | 0.103 / 0.130 / 0.163 |
-  | True classes (context) | 0.021 / 0.093 / 0.191 | 0.041 / 0.138 / 0.290 |
+  | Times, blocks, duration, distance | 0.001–0.006 / 0.002–0.014 / 0.25 | 0.01 / 0.03 / 0.06–0.08 (duration, distance) |
+  | `ORIGIN`, `DEST` | 0.005 / 0.02 / 0.05 | 0.02–0.03 / 0.06–0.09 / 0.38 |
+  | `OP_UNIQUE_CARRIER` | 0.13–0.16 / 0.15–0.18 / 0.20 | 0.04 / 0.12–0.13 / 0.70 |
 
-  Normal days stay well below 0.10, and 0.25 was crossed on one day out of
-  184. The carrier mix sits at warning level throughout: a real change in
-  airline shares after June 2023, which retraining on newer data would absorb.
+  A day crossed 0.25 once in 184 (departure blocks, 0.252, a holiday
+  schedule). A round crossed it in 0.1% (validation) and 0.65% (test) of
+  rounds, under one false alarm every three days at 48 rounds a day, and never
+  on the same feature in three consecutive rounds: the alert rules (#47)
+  should require that persistence. The carrier mix sits at warning level
+  throughout: a real change in airline shares after June 2023 (for these
+  months the same-calendar reference is only 2022, hence higher than against
+  the whole split), which retraining on newer data would absorb.
 - **Unseen values:** more than 5% unseen values in a categorical feature is
   drift on its own, since the model maps them to an unknown category.
-- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`,
-  so ORIGIN's ~50 buckets give ~0.1 at 500 flights. Windows below 2,000
-  flights (~0.025 noise) are reported without a verdict.
-- **Predictions:** the share of each predicted class is reported, without a
-  verdict: the true class mix already moves from day to day with the weather
-  (table above), and a class-weighted model does not predict the training
-  shares.
+- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`.
+  Days below 2,000 flights and rounds below 500 get no verdict.
+- **Predictions:** the share of each predicted class per day is reported,
+  without a verdict: the true class mix moves from day to day with the
+  weather (table above), and a class-weighted model does not predict the
+  training shares.
+- **First live days (1–10 February 2024):** no day drifts (features at
+  0.000–0.009, carriers at 0.08–0.09, almost all of it `YV` and `QX`, absent
+  from the live traffic); 11 of 181 rounds drift, all on the carrier mix, 9
+  of them the last round of a flight day, a leftover batch spread over
+  several hour blocks. Macro F1 per day ranges from 0.26 to 0.39 with no
+  input drift behind it: the model over-predicts delays on Thursdays and
+  Fridays. Analysis in `notebooks/02_live_drift_analysis.ipynb`.
+
+## Label shift per airline and airport
+
+Input drift only sees the flights sent (`P(X)`); a group can keep the same
+flights and change its outcomes (`P(y | group)`), e.g. an airline that became
+more punctual. The performance job (`src.monitoring.performance`) compares,
+over its 7-day window, the true class shares of all flights and of every
+airline and airport with at least 1,000 labelled flights with the training
+flights of the same group in the same months (`labels` in the drift
+reference), by PSI.
+
+- **Limit:** 0.25, from the validation and test splits cut into 7-day windows
+  against training (median / 95th percentile / maximum, share at 0.25):
+
+  | Group | Jul–Sep 2023 | Oct–Dec 2023 |
+  | :--- | :--- | :--- |
+  | All flights | 0.008 / 0.02 / 0.03, 0% | 0.02 / 0.13 / 0.16, 0% |
+  | Airlines | 0.01 / 0.14 / 0.35, 0.5% | 0.04 / 0.25 / 0.45, 5.5% |
+  | Airports | 0.01–0.02 / 0.09–0.14 / 0.31, 0.2% | 0.02–0.03 / 0.22 / 0.43, 3% |
+
+  In a quiet quarter, 0 or 1 group per week reaches it; in a bad-weather week
+  of the winter quarter, up to 16 at once, with the whole window moving too.
+- **Reading:** many groups shifting together with the whole window is weather
+  or season, and passes; one group shifting alone, in the same direction week
+  after week, is a change of that airline or airport, which the training data
+  does not show. Neither is an alert on its own: the alert is a Macro F1 drop
+  (degraded subgroups), and label shift explains it.
+- **Response:** a lasting change of one group calls for retraining with the
+  labelled leaderboard rounds, which carry the new behaviour; the model only
+  learns it if it uses that column (the `minimal_numeric` candidates do not).
+  A shift of the whole class mix, with stable groups, can be corrected without
+  retraining by recalibrating the decision thresholds to the new class shares.
+- **First live week:** whole window 0.010; only `ORIGIN` BOS reaches 0.25
+  (92% on time against 74% in training Februaries), with the other
+  north-eastern airports close behind (EWR, JFK, LGA at 0.21–0.24) and SFO
+  the other way (14% severe against 6%): regional weather. Republic (`YX`,
+  96% vs 82% on time, 0.23) is the most shifted airline and was already more
+  punctual in the second half of 2023 (88% vs 83%): a lasting change.
 
 ## Known gaps
 

@@ -194,12 +194,20 @@ monitoring:
     degradation_margin: 0.10
     # Subgroups are evaluated over the rounds predicted in the last N days.
     window_days: 7
+    # True class shares of the window, and of each airline and airport with
+    # enough flights, against training in the same months (drift reference).
+    # Calibrated in docs/data_decisions.md; a diagnostic, not an alert.
+    label_shift:
+      min_flights: 1000
+      psi_limit: 0.25
 
   # Input and prediction drift of live traffic against the training split
   # (python -m src.monitoring.drift). Justified in docs/data_decisions.md.
   drift:
     # Built by python -m src.monitoring.reference from the published train split.
     reference_path: "data/reference/drift_reference.json"
+    # Every feature the model can train on (feature_allowlist) except FL_DATE,
+    # which is always a new date. Small integer codes are categorical.
     numeric_features:
       - CRS_DEP_TIME
       - CRS_ARR_TIME
@@ -209,6 +217,16 @@ monitoring:
       - OP_UNIQUE_CARRIER
       - ORIGIN
       - DEST
+      - DEP_TIME_BLK
+      - ARR_TIME_BLK
+      - DISTANCE_GROUP
+      - MONTH
+      - DAY_OF_WEEK
+    # One day has a single month and weekday: these are compared with the
+    # whole train split and reported, but never count for a verdict.
+    calendar_features:
+      - MONTH
+      - DAY_OF_WEEK
     # Quantile bins of each numeric feature over the train split.
     numeric_bins: 10
     # Categories below this training share are pooled into one "other" bucket.
@@ -218,9 +236,27 @@ monitoring:
     psi_drift: 0.25
     # Share of values never seen in training above which a feature drifts.
     max_unseen_share: 0.05
-    # Windows with fewer flights get no verdict. Without drift, PSI is about
-    # (buckets - 1) / flights: ~0.025 for ORIGIN's ~50 buckets at 2000.
+    # Day level: each complete flight day (FL_DATE) against the train flights
+    # of the same month and weekday. Days with fewer flights get no verdict:
+    # without drift, PSI is about (buckets - 1) / flights, ~0.025 for ORIGIN's
+    # ~50 buckets at 2000. Only the served model's input columns count for the
+    # verdicts; the others are context.
     min_flights: 2000
+    # Round level: a leaderboard round is one slice of departure times, so it is
+    # compared with the train flights of the same departure-time blocks
+    # (DEP_TIME_BLK). Departure and arrival times differ by construction:
+    # reported, but left out of the round verdicts.
+    round:
+      by_construction:
+        - CRS_DEP_TIME
+        - CRS_ARR_TIME
+        - DEP_TIME_BLK
+        - ARR_TIME_BLK
+      # Coarser pooling than the day level: a round has only ~1,000 flights.
+      min_category_share: 0.02
+      min_flights: 500
+      # Leaderboard batch size, used to cut calibration days into rounds.
+      calibration_size: 1000
 
 eda:
   arrival_delay_thresholds_minutes:

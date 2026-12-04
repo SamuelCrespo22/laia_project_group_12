@@ -208,7 +208,7 @@ def test_configured_allowlist_is_the_issue_allowlist():
     "columns",
     [
         ["FL_DATE", "DEP_DELAY"],  # post-departure pattern
-        ["FL_DATE", "TAIL_NUM"],  # post-departure in the contract
+        ["FL_DATE", "TAXI_OUT"],  # post-departure in the contract
         ["FL_DATE", "CANCELLED"],  # outcome flag
         ["FL_DATE", "WEATHER"],  # not in the contract
         ["FL_DATE", "FL_DATE"],  # duplicate

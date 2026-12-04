@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.api.app import app
+from src.api.inference import parse_instance
 from src.data.preprocessor import CLASSES
 from src.models.smoke import DISTANCE_BY_CLASS
 
@@ -405,3 +406,9 @@ def test_leaderboard_instance_is_classified_without_discarding(traffic_dir, chan
     [entry] = stored(traffic_dir, "live", "predictions")
     assert entry["fallback"] == 0
     assert entry["discarded_fields"] == {}
+
+
+def test_leaderboard_tail_number_is_kept():
+    record, discarded = parse_instance(LEADERBOARD_INSTANCE)
+    assert record.TAIL_NUM == "N485PX"
+    assert discarded == set()

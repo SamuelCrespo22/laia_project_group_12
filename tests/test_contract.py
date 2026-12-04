@@ -234,15 +234,15 @@ def test_post_departure_columns_are_detected():
         "WHEELS_ON",
         "DIV_AIRPORT_LANDINGS",
         "CANCELLATION_CODE",
-        "TAIL_NUM",
         "CANCELLED",
+        "TAIL_NUM",
         "CRS_DEP_TIME",
         "DEP_TIME_BLK",
         "ARR_TIME_BLK",
         "ORIGIN",
         "DISTANCE",
     ]
-    assert contract.find_post_departure_columns(columns) == columns[:9]
+    assert contract.find_post_departure_columns(columns) == columns[:8]
 
 
 def test_no_request_column_is_post_departure():

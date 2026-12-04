@@ -25,10 +25,24 @@ case "$*" in
     version=$(grep '^MODEL_VERSION=' .env | cut -d= -f2)
     grep -qx "$version" "$STUB_DIR/bad_versions" 2>/dev/null && exit 7
     echo "{\\"model\\": {\\"version\\": \\"$version\\"}}" ;;
+  *classify*)
+    while [ $# -gt 0 ]; do
+      [ "$1" = --data-binary ] && jq -r .request_id <<< "$2" > "$STUB_DIR/request_id"
+      shift
+    done
+    jq -n '{classifications:["on_time"]}' ;;
 esac
 """,
     "docker": """#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
+if [[ "$*" == *'run --rm'* ]]; then
+  jq -n '{version:"4"}' > "$MODEL_DIR/nodrift/current.json"
+elif [[ "$*" == *'exec -T'* ]]; then
+  fallback=0
+  [[ ! -f "$STUB_DIR/smoke_fails" ]] || fallback=1
+  jq -n --arg request_id "$(cat "$STUB_DIR/request_id")" --argjson fallback "$fallback" '
+    {request_id: $request_id, model: {version: "4"}, fallback: $fallback, probabilities: [[1,0,0]]}'
+fi
 """,
     "flock": """#!/usr/bin/env bash
 exit 0
@@ -110,6 +124,35 @@ class Deployment:
 @pytest.fixture
 def deployment(tmp_path):
     return Deployment(tmp_path)
+
+
+@pytest.mark.parametrize("smoke_fails", [False, True])
+def test_bundle_switch_and_rollback(deployment, smoke_fails):
+    deployment.run()
+    deployment.champion(4)
+    release = deployment.stubs / "champion.json"
+    info = json.loads(release.read_text())
+    info["model_version"]["tags"] = [{"key": "bundle_sha256", "value": "a" * 64}]
+    release.write_text(json.dumps(info))
+    (deployment.home / "smoke.json").write_text('{"instances":[{}]}')
+    with deployment.env_file.open("a") as config:
+        config.write("NODRIFT_SMOKE_REQUEST=smoke.json\n")
+    if smoke_fails:
+        (deployment.stubs / "smoke_fails").touch()
+    result = deployment.run(check=False)
+    assert result.returncode == int(smoke_fails), result.stderr
+    assert any("--version 4" in call for call in deployment.docker_calls())
+    assert deployment.model.read_text().strip() == "model-3"
+    assert not (deployment.home / ".deploy-model.previous").exists()
+    if smoke_fails:
+        assert deployment.installed() == "3"
+        assert deployment.installed("FAILED_VERSION") == "4"
+        assert "NODRIFT_CLASSIFY" not in deployment.env()
+        assert not (deployment.models / "nodrift/current.json").exists()
+    else:
+        assert deployment.installed() == "4"
+        assert deployment.env()["NODRIFT_CLASSIFY"] == "1"
+        assert (deployment.models / "nodrift/current.json").exists()
 
 
 def test_first_run_installs_the_champion(deployment):

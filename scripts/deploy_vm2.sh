@@ -9,6 +9,7 @@
 # the previous image is restored. Shares .deploy.lock with deploy_model.sh.
 set -euo pipefail
 umask 077 # .env holds secrets; the rewritten copy stays private
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 DEPLOY_DIR=${DEPLOY_DIR:-/home/mlops/flight-delay}
 COMPOSE_FILE=compose.vm2.yml
@@ -17,6 +18,31 @@ HEALTH_URL=${HEALTH_URL:-http://localhost:8080/health}
 HEALTH_RETRIES=${HEALTH_RETRIES:-30}
 HEALTH_DELAY=${HEALTH_DELAY:-2}
 STATE_FILE=.deploy-image.previous # last good tag while a deployment runs
+CONFIG_BACKUP=.deploy-config.previous
+
+install_config() {
+    local source=$1 target=$2 mode=$3
+    install -m "$mode" "$source" "$target.next" && mv -f "$target.next" "$target"
+}
+
+restore_config() {
+    local file
+    [[ -d "$CONFIG_BACKUP" ]] || return 0
+    for file in compose.vm2.yml deploy_model.sh; do
+        if [[ -f "$CONFIG_BACKUP/$file" ]]; then
+            cp -p "$CONFIG_BACKUP/$file" "$file.next" && mv -f "$file.next" "$file" || return 1
+        else
+            rm -f "$file" || return 1
+        fi
+    done
+}
+
+clear_config_backup() {
+    if [[ -d "$CONFIG_BACKUP" ]]; then
+        rm -f "$CONFIG_BACKUP/compose.vm2.yml" "$CONFIG_BACKUP/deploy_model.sh"
+        rmdir "$CONFIG_BACKUP"
+    fi
+}
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
@@ -45,9 +71,11 @@ is_healthy() {
 }
 
 start() {
+    export IMAGE_TAG="$1"
     set_image_tag "$1" &&
         docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api &&
-        is_running "$1" && is_healthy
+        is_running "$1" && is_healthy &&
+        { [[ "$(env_value NODRIFT_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
 }
 
 # Runs on every exit. If the new image was configured but not confirmed,
@@ -58,8 +86,9 @@ rollback() {
     set +e
     if ((active)); then
         log "Deployment of $TARGET failed; rolling back to $PREVIOUS"
-        if start "$PREVIOUS"; then
+        if restore_config && start "$PREVIOUS"; then
             rm -f "$STATE_FILE"
+            clear_config_backup
             log "Rollback succeeded: $PREVIOUS"
         else
             log "CRITICAL: rollback failed; $STATE_FILE keeps $PREVIOUS for the next run"
@@ -80,6 +109,7 @@ if ! flock -w "${LOCK_TIMEOUT:-120}" 9; then
     log "Another deployment holds the lock; giving up"
     exit 1
 fi
+[[ ! -f .deploy-model.previous/active ]] || { log "Model deployment needs recovery first"; exit 1; }
 
 MODEL_VERSION=$(env_value MODEL_VERSION)
 MODEL_VERSION=${MODEL_VERSION:-unknown}
@@ -91,7 +121,7 @@ PREVIOUS=$(env_value IMAGE_TAG)
 if [[ -f "$STATE_FILE" ]]; then
     PREVIOUS=$(< "$STATE_FILE")
     log "Unfinished deployment found; last good image is $PREVIOUS"
-elif [[ "$TARGET" == "$PREVIOUS" ]] && is_running "$TARGET" && is_healthy; then
+elif [[ "${INSTALL_DEPLOY_CONFIG:-0}" != 1 ]] && [[ "$TARGET" == "$PREVIOUS" ]] && is_running "$TARGET" && is_healthy; then
     log "Image $TARGET is already running and healthy"
     exit 0
 fi
@@ -116,10 +146,26 @@ if [[ "${VERIFY_MAIN_HEAD:-false}" == true ]]; then
     fi
 fi
 
-echo "$PREVIOUS" > "$STATE_FILE"
+if [[ ! -f "$STATE_FILE" ]]; then
+    clear_config_backup
+    if [[ "${INSTALL_DEPLOY_CONFIG:-0}" == 1 ]]; then
+        mkdir "$CONFIG_BACKUP"
+        for file in compose.vm2.yml deploy_model.sh; do
+            if [[ -f "$file" ]]; then cp -p "$file" "$CONFIG_BACKUP/$file"; fi
+        done
+    fi
+    echo "$PREVIOUS" > "$STATE_FILE"
+fi
 active=1
+if [[ "${INSTALL_DEPLOY_CONFIG:-0}" == 1 ]]; then
+    bash -n "$REPO/scripts/deploy_model.sh"
+    install_config "$REPO/docker/compose.vm2.yml" "$COMPOSE_FILE" 644
+    install_config "$REPO/scripts/deploy_model.sh" deploy_model.sh 755
+    IMAGE_TAG="$TARGET" docker compose -f "$COMPOSE_FILE" config --quiet
+fi
 log "Starting $TARGET (model version $MODEL_VERSION)"
 start "$TARGET"
 active=0
 rm -f "$STATE_FILE"
+clear_config_backup
 log "Deployment succeeded: $TARGET"

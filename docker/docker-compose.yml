@@ -6,13 +6,21 @@ services:
       dockerfile: docker/Dockerfile
     image: flight-delay-serving:dev
     ports:
-      - "8000:8000"
+      - "${SERVING_PORT:-8000}:8000"
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MODEL_PATH: /app/models/model.joblib
       MODEL_VERSION: ${MODEL_VERSION:-local}
+      NODRIFT_MODEL_ROOT: ${NODRIFT_MODEL_ROOT:-}
+      NODRIFT_CLASSIFY: ${NODRIFT_CLASSIFY:-0}
+      NODRIFT_BTS_DIR: /app/bts
+      NODRIFT_CACHE_DIR: /app/cache/nodrift
+      NODRIFT_CACHE_MEMORY_BYTES: ${NODRIFT_CACHE_MEMORY_BYTES:-67108864}
+      NODRIFT_MAX_DAYS: ${NODRIFT_MAX_DAYS:-7}
     volumes:
-      - ../models:/app/models:ro
+      - ${SERVING_MODELS_HOST_DIR:-../models}:/app/models:ro
+      - ${NODRIFT_BTS_HOST_DIR:-../data/raw}:/app/bts
+      - nodrift-cache:/app/cache/nodrift
     depends_on:
       mlflow:
         condition: service_started
@@ -103,3 +111,4 @@ volumes:
   mlflow-data:
   prometheus-data:
   grafana-data:
+  nodrift-cache:

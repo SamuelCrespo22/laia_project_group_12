@@ -18,7 +18,7 @@ from src.data.temporal_split import SPLIT_NAMES, load_split_config
 CLASS_NAMES = ("on_time", "moderate_delay", "severe_delay")
 
 
-def assign_batch(batch, config):
+def assign_batch(batch, config, names=SPLIT_NAMES):
     """Assign a record batch to non-overlapping temporal periods."""
     table = pa.Table.from_batches([batch])
     dates = table.column(config["date_column"])
@@ -28,7 +28,7 @@ def assign_batch(batch, config):
 
     result = {}
 
-    for name in SPLIT_NAMES:
+    for name in names:
         start = pa.scalar(
             config[name]["start"],
             type=pa.string(),

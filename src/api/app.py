@@ -14,6 +14,7 @@ from src.api.inference import classify
 from src.api.schemas import (
     LabelsDelivery,
     LabelsReceipt,
+    PeriodRequest,
     PredictionRequest,
     PredictionResponse,
 )
@@ -58,10 +59,30 @@ async def lifespan(service: FastAPI):
     service.state.model_version = settings["version"]
     service.state.fallback_class = settings["fallback_class"]
     service.state.traffic = TrafficLog(settings["traffic_dir"])
-    metrics.set_model(settings["name"], settings["version"])
+    service.state.period = None
+    service.state.nodrift_classify = os.environ.get("NODRIFT_CLASSIFY", "0") == "1"
+    if model_root := os.environ.get("NODRIFT_MODEL_ROOT"):
+        from src.api.period import PeriodPredictor
+
+        service.state.period = PeriodPredictor(
+            Path(model_root),
+            Path(os.environ.get("NODRIFT_BTS_DIR", "/app/bts")),
+            Path(os.environ.get("NODRIFT_CACHE_DIR", "/app/cache/nodrift")),
+            int(os.environ.get("NODRIFT_CACHE_MEMORY_BYTES", str(64 * 1024**2))),
+        )
+    if service.state.nodrift_classify:
+        if service.state.period is None:
+            raise RuntimeError("NODRIFT_CLASSIFY=1 requires NODRIFT_MODEL_ROOT")
+        service.state.model_name = os.environ.get("MODEL_NAME") or "laia-delay-severity"
+        service.state.model_version = service.state.period.version
+    metrics.set_model(service.state.model_name, service.state.model_version)
     report_metrics.watch(settings["reports_dir"])
     logger.info("Loaded model %s %s", settings["name"], settings["version"])
-    yield
+    try:
+        yield
+    finally:
+        service.state.nodrift_classify = False
+        service.state.period = None
 
 
 app = FastAPI(
@@ -101,6 +122,34 @@ def health_check():
     }
 
 
+@app.post(
+    "/predict-period",
+    summary="Replay baseline No-Drift over published BTS service dates",
+)
+def predict_period(payload: PeriodRequest):
+    predictor = getattr(app.state, "period", None)
+    if predictor is None:
+        raise HTTPException(
+            status_code=503, detail="No-Drift period prediction is disabled"
+        )
+    span = (payload.end_date - payload.start_date).days + 1
+    maximum = int(os.environ.get("NODRIFT_MAX_DAYS", "7"))
+    if not 1 <= span <= maximum or payload.start_date < predictor.start:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Expected 1–{maximum} service days from {predictor.start}",
+        )
+    result = predictor.predict(payload)
+    if result["status"] == "unavailable":
+        retryable = any(
+            row.get("reason")
+            in {"archive_or_cache_busy", "partition_preparation_failed"}
+            for row in result["coverage"]
+        )
+        return JSONResponse(status_code=503 if retryable else 424, content=result)
+    return result
+
+
 def store_predictions(entry: dict) -> None:
     """Runs after the response is sent; a storage failure never fails /classify."""
     try:
@@ -129,7 +178,10 @@ def classify_flights(
     started = time.perf_counter()
     received_at = utc_now()
     mode = normalize_mode(payload.mode)
-    result = classify(app.state.model, payload.instances, app.state.fallback_class)
+    if getattr(app.state, "nodrift_classify", False):
+        result = app.state.period.classify(payload.instances, app.state.fallback_class)
+    else:
+        result = classify(app.state.model, payload.instances, app.state.fallback_class)
     elapsed = time.perf_counter() - started
     latency_ms = round(elapsed * 1000, 1)
     metrics.observe_classification(

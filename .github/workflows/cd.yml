@@ -57,8 +57,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate deployment script
-        run: bash -n scripts/deploy_vm2.sh
+      - name: Validate deployment scripts
+        run: |
+          bash -n scripts/deploy_vm2.sh
+          bash -n scripts/deploy_model.sh
 
       # First check: skip deployment if the commit is no longer
       # the latest commit on main.
@@ -79,5 +81,6 @@ jobs:
         env:
           IMAGE_TAG: ${{ github.sha }}
           VERIFY_MAIN_HEAD: "true"
+          INSTALL_DEPLOY_CONFIG: "1"
         run: |
           bash scripts/deploy_vm2.sh "$IMAGE_TAG"

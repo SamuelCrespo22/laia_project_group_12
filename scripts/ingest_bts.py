@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
 import yaml
+from filelock import FileLock
 
 from src.data.contract import (
     COLUMN_MAP,
@@ -234,70 +235,68 @@ def load_config(path: Path):
     return settings, years
 
 
+def archive_lock(output_dir, timeout=-1):
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return FileLock(str(output_dir / ".archive.lock"), timeout=timeout)
+
+
+def ensure_month(session, output_dir, settings, year, month, *, validate_existing=True):
+    """Return a verified partition. The caller holds the archive lock."""
+    manifest_path = output_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes()) if manifest_path.is_file() else {}
+    key = f"{year}-{month:02d}"
+    target = output_dir / f"flights_{year}_{month:02d}.parquet"
+    existing = manifest.get(key)
+    if target.is_file() and existing and existing.get("sha256") == sha256(target):
+        if not validate_existing:
+            return target, existing["sha256"]
+        try:
+            count = validate_parquet(target, year, month, existing.get("rows"))
+        except (ValueError, OSError, pa.ArrowException) as exc:
+            LOG.warning("%s fails validation: %s; rebuilding", key, exc)
+        else:
+            LOG.info(
+                "%s skipped (verified %d rows) sha256=%s",
+                key,
+                count,
+                existing["sha256"],
+            )
+            return target, existing["sha256"]
+    LOG.info("%s downloading / converting", key)
+    with tempfile.TemporaryDirectory(dir=output_dir) as temp:
+        temp = Path(temp)
+        archive, pending = temp / "source.zip", temp / "output.parquet"
+        download_zip(
+            session,
+            year,
+            month,
+            archive,
+            int(settings.get("max_download_bytes", 1024**3)),
+            int(settings.get("min_free_disk_bytes", 512 * 1024**2)),
+        )
+        LOG.info("%s source sha256=%s", key, sha256(archive))
+        count = convert_zip(archive, pending, year, month, int(settings["chunk_size"]))
+        validate_parquet(pending, year, month, count)
+        digest = sha256(pending)
+        os.replace(pending, target)
+        manifest[key] = {"file": target.name, "rows": count, "sha256": digest}
+        staged = temp / "manifest.json"
+        staged.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        os.replace(staged, manifest_path)
+    LOG.info("%s complete rows=%d sha256=%s", key, count, digest)
+    return target, digest
+
+
 def run(config_path: Path):
     settings, years = load_config(config_path)
-    # Output paths are interpreted relative to the repository root.
-    root = config_path.resolve().parent.parent
-    output_dir = root / settings["output_dir"]
-    output_dir.mkdir(parents=True, exist_ok=True)
-    chunksize = int(settings["chunk_size"])
-    manifest_path = output_dir / "manifest.json"
-    manifest = (
-        json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest_path.exists()
-        else {}
-    )
+    output_dir = config_path.resolve().parent.parent / settings["output_dir"]
     with requests.Session() as session:
         for year in years:
             for month in settings["months"]:
-                key = f"{year}-{month:02d}"
-                target = output_dir / f"flights_{year}_{month:02d}.parquet"
-                existing = manifest.get(key)
-                if (
-                    target.exists()
-                    and existing
-                    and existing.get("sha256") == sha256(target)
-                ):
-                    try:
-                        num_rows = validate_parquet(
-                            target, year, month, existing.get("rows")
-                        )
-                    except (ValueError, OSError, pa.ArrowException) as exc:
-                        LOG.warning("%s fails validation: %s; rebuilding", key, exc)
-                    else:
-                        LOG.info(
-                            "%s skipped (verified %d rows) sha256=%s",
-                            key,
-                            num_rows,
-                            existing["sha256"],
-                        )
-                        continue
-                LOG.info("%s downloading / converting", key)
-                with tempfile.TemporaryDirectory(dir=output_dir) as temp:
-                    temp = Path(temp)
-                    archive = temp / "source.zip"
-                    pending = temp / "output.parquet"
-                    download_zip(
-                        session,
-                        year,
-                        month,
-                        archive,
-                        int(settings.get("max_download_bytes", 1024**3)),
-                        int(settings.get("min_free_disk_bytes", 512 * 1024**2)),
-                    )
-                    LOG.info("%s source sha256=%s", key, sha256(archive))
-                    count = convert_zip(archive, pending, year, month, chunksize)
-                    validate_parquet(pending, year, month, count)
-                    digest = sha256(pending)
-                    os.replace(pending, target)
-                manifest[key] = {"file": target.name, "rows": count, "sha256": digest}
-                temp_manifest = manifest_path.with_suffix(".json.tmp")
-                temp_manifest.write_text(
-                    json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8",
-                )
-                os.replace(temp_manifest, manifest_path)
-                LOG.info("%s complete rows=%d sha256=%s", key, count, digest)
+                with archive_lock(output_dir):
+                    ensure_month(session, output_dir, settings, year, month)
 
 
 if __name__ == "__main__":

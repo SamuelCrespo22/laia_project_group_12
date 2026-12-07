@@ -210,16 +210,123 @@ A missing or malformed report gives no series and never breaks `/metrics`.
 The CD workflow does not copy `compose.vm2.yml`, so after this change copy it
 to `/home/mlops/flight-delay/` and recreate the API once.
 
+## MLflow backups on VM 1
+
+`scripts/backup_mlflow.sh` backs up the MLflow database and artifacts every
+night. On VM 1 it runs as the `mlops` user from `/home/mlops/flight-delay/`,
+next to `compose.vm1.yml`; copy it there whenever it changes in the
+repository:
+
+```bash
+scp scripts/backup_mlflow.sh mlops@<VM 1 address>:flight-delay/
+bash backup_mlflow.sh                 # Back up once (on VM 1)
+bash backup_mlflow.sh --install-cron  # Back up every day at 03:00
+```
+
+The cron line, with the output in `backup_mlflow.log`. Cron uses VM 1's local
+time (WET, UTC+1 in summer), while archive names and the log are in UTC:
+
+```cron
+0 3 * * * bash /home/mlops/flight-delay/backup_mlflow.sh >> /home/mlops/flight-delay/backup_mlflow.log 2>&1
+```
+
+Each run:
+
+1. Copies `mlflow.db` to `mlflow-backup.db` inside the volume with SQLite's
+   backup API, which stays consistent while MLflow writes, and stops if
+   `PRAGMA integrity_check` fails on the copy.
+2. Archives `mlflow-backup.db` and `artifacts/` from the running container's
+   volume (`--volumes-from`, read-only) into
+   `/opt/mlflow-backups/mlflow-<UTC time>.tar.gz`. The archive is written as a
+   hidden `.partial` file, read back, and only then renamed, so an
+   interrupted run never leaves a file that looks like a backup.
+3. Keeps the 7 newest archives (`KEEP`). A failed run deletes nothing, and
+   other files in the folder are never touched.
+
+The log gets `backup ok: <archive> (<size>)`, or `backup FAILED: <step>`. The
+backups live on VM 1 itself, so they protect against a broken database or a
+bad upgrade, not against losing the VM.
+
+### Restore
+
+Restore into a separate folder first, check it, and only then replace the live
+volume. On VM 1, from `~/flight-delay`:
+
+```bash
+backup=$(ls -1 /opt/mlflow-backups/mlflow-*.tar.gz | tail -n 1)
+mkdir ~/mlflow-restore && tar xzf "$backup" -C ~/mlflow-restore
+mv ~/mlflow-restore/mlflow-backup.db ~/mlflow-restore/mlflow.db
+```
+
+The restored copy must give the same `champion` as the live server: the same
+version, run and `bundle_sha256` tag, and the same digest over every artifact
+file of its run, so it works for the joblib model and the No-Drift bundle alike
+(unless the champion changed after the backup). The check reads the copy with
+MLflow's own client, without a second server: an MLflow 3.18 server takes about
+2 GB of memory (1.8 GB with `--workers 1`, measured locally), more than VM 1
+has available next to the live server.
+
+```bash
+CHAMPION='
+import hashlib, os, sys, tempfile
+from mlflow import MlflowClient
+
+client = MlflowClient(sys.argv[1])
+version = client.get_model_version_by_alias("flight-delay-severity", "champion")
+if sys.argv[1].startswith("http"):
+    root = client.download_artifacts(version.run_id, "", tempfile.mkdtemp())
+else:
+    uri = client.get_run(version.run_id).info.artifact_uri
+    root = uri.replace("mlflow-artifacts:", "/mlflow/artifacts", 1)
+digest, files = hashlib.sha256(), 0
+for folder, _, names in sorted(os.walk(root)):
+    for name in sorted(names):
+        path = os.path.join(folder, name)
+        with open(path, "rb") as artifact:
+            digest.update(os.path.relpath(path, root).encode() + b"\0")
+            digest.update(hashlib.file_digest(artifact, "sha256").digest())
+        files += 1
+bundle = version.tags.get("bundle_sha256", "-")
+print(f"champion version {version.version}, run {version.run_id}, "
+      f"bundle_sha256 {bundle}, {files} artifact files, sha256 {digest.hexdigest()}")
+'
+docker compose -f compose.vm1.yml exec -T -e GIT_PYTHON_REFRESH=quiet mlflow \
+  python -c "$CHAMPION" http://127.0.0.1:5000
+docker run --rm -e GIT_PYTHON_REFRESH=quiet -v ~/mlflow-restore:/mlflow \
+  ghcr.io/mlflow/mlflow:v3.18.0 python -c "$CHAMPION" sqlite:////mlflow/mlflow.db
+```
+
+Only if the live data is lost or broken, copy the checked restore into the
+live volume (`stop`, not `down`, keeps the container whose volume is mounted):
+
+```bash
+docker compose -f compose.vm1.yml stop mlflow
+docker run --rm --volumes-from "$(docker compose -f compose.vm1.yml ps -aq mlflow)" \
+  -v ~/mlflow-restore:/from:ro alpine:3.20 \
+  sh -c 'cp /from/mlflow.db /mlflow/mlflow.db && rm -rf /mlflow/artifacts && cp -a /from/artifacts /mlflow/'
+docker compose -f compose.vm1.yml start mlflow
+```
+
+Finally remove `~/mlflow-restore`.
+
+Tested locally on 7 December 2026 with `compose.vm1.yml`: a backup of a server
+whose `champion` is a bundle-style model, restored as above, gave the same
+line as the live server, and a single changed artifact byte changed the digest. Tested on VM 1 on 7 December 2026 from
+`mlflow-20261207T204355Z.tar.gz` (78 MB): `champion` version 4, the No-Drift
+bundle, gave the same run, `bundle_sha256`, 62 artifact files and digest on the
+live server and on the restored copy (#41). Neither test covers the copy into
+the live volume.
+
 ## MLflow upgrades on VM 1
 
 MLflow migrates its database schema in one direction only, so upgrade a
-**copy** first. The nightly backups in `/opt/mlflow-backups/` hold
-`artifacts/` and the database as `mlflow-backup.db`; rename it to `mlflow.db`
-when restoring.
+**copy** first, from a backup restored as in [Restore](#restore).
 
-1. Extract a backup to `~/mlflow-test` (database renamed to `mlflow.db`), run
-   the new image on port 5001 with `mlflow db upgrade` before `mlflow server`,
-   and from VM 2 fetch the `champion` alias and its `pipeline.joblib` from
+1. Extract a backup to `~/mlflow-test` (database renamed to `mlflow.db`) and,
+   with the new image on port 5001, run `mlflow db upgrade` and then
+   `mlflow server --workers 1`. Check `free -h` first: that server takes about
+   1.8 GB, and VM 1 (4.8 GB) had only 1.8 GB available on 7 December, so it
+   may need to run elsewhere. From VM 2 fetch the `champion` alias and its `pipeline.joblib` from
    port 5001. The file must match `/opt/flight-delay/models/model.joblib`.
 2. On VM 1, with the new `compose.vm1.yml`:
 

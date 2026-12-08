@@ -25,9 +25,36 @@ from src.features.temporal_audit import month_end
 from src.models import artifacts
 from src.models.evaluation import measure
 
+CGROUP_ROOT = Path("/sys/fs/cgroup")
+
 
 def _json(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _cgroup_headroom(root):
+    """Bytes left under a cgroup v2 memory limit, or None when no limit applies.
+
+    Reclaimable page cache (inactive_file) is not counted as used.
+    """
+    try:
+        limit = (root / "memory.max").read_text().strip()
+        if limit == "max":
+            return None
+        used = int((root / "memory.current").read_text())
+        stat = dict(
+            line.split() for line in (root / "memory.stat").read_text().splitlines()
+        )
+        return max(0, int(limit) - used + int(stat.get("inactive_file", 0)))
+    except (OSError, ValueError):
+        return None
+
+
+def available_memory():
+    """RAM this process can still allocate: host memory capped by its container limit."""
+    available = psutil.virtual_memory().available
+    headroom = _cgroup_headroom(CGROUP_ROOT)
+    return available if headroom is None else min(available, headroom)
 
 
 def batches(files, columns, batch_size):
@@ -116,10 +143,13 @@ class FoldData:
                 pq.ParquetFile(file).metadata.num_rows for file in self.validation
             )
         required = sum(sizes.values()) * (4 * len(names) + 1)
-        if required + reserve_bytes > psutil.virtual_memory().available:
+        available = available_memory()
+        if required + reserve_bytes > available:
             raise MemoryError(
                 f"The fold needs {required / 1024**3:.2f} GiB for the float32 matrices "
-                "alone. Use a high-RAM runtime; the adaptive run does not spill the dataset to disk."
+                f"alone plus a {reserve_bytes / 1024**3:.2f} GiB reserve, but only "
+                f"{available / 1024**3:.2f} GiB is available (container limit included). "
+                "Use a high-RAM runtime; the adaptive run does not spill the dataset to disk."
             )
         self.resident_names = list(names)
         self.column_positions = {name: i for i, name in enumerate(names)}

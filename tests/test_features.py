@@ -136,6 +136,7 @@ def test_parquet_fold_trains_on_all_rows_and_evaluates_validation(
         "virtual_memory",
         lambda: SimpleNamespace(available=4 * 1024**3),
     )
+    monkeypatch.setattr(coreset, "CGROUP_ROOT", tmp_path / "no-cgroup")
     days = ["2023-01-01", "2023-01-02", "2023-01-03"]
     paths = []
     for day in days:
@@ -195,6 +196,35 @@ def test_parquet_fold_trains_on_all_rows_and_evaluates_validation(
     assert fold.train_rows == 72
     assert metrics["support"] == 36
     assert metrics["macro_roc_auc_ovr"] == 1.0
+
+
+def test_available_memory_is_capped_by_the_container_limit(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    mib = 1024**2
+    monkeypatch.setattr(
+        coreset.psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=2000 * mib),
+    )
+    monkeypatch.setattr(coreset, "CGROUP_ROOT", tmp_path)
+
+    # No cgroup files, as on Windows or a host outside a container.
+    assert coreset.available_memory() == 2000 * mib
+
+    (tmp_path / "memory.max").write_text("max\n")
+    assert coreset.available_memory() == 2000 * mib
+
+    # 1536 MiB limit, 1200 MiB charged of which 100 MiB is reclaimable cache.
+    (tmp_path / "memory.max").write_text(f"{1536 * mib}\n")
+    (tmp_path / "memory.current").write_text(f"{1200 * mib}\n")
+    (tmp_path / "memory.stat").write_text(
+        f"anon {1100 * mib}\ninactive_file {100 * mib}\n"
+    )
+    assert coreset.available_memory() == 436 * mib
+
+    (tmp_path / "memory.current").write_text(f"{1800 * mib}\n")
+    assert coreset.available_memory() == 0
 
 
 def test_explicit_catalog_covers_signals_without_cartesian_expansion():

@@ -426,12 +426,19 @@ The workflow requires runner labels self-hosted, linux, vm1, Git LFS, Docker,
 Compose for VM2 deployment, and Python 3 for reading the result. It checks out
 LFS objects, mounts raw data read-only, writes processed data and output to a
 run-specific directory and runs as the runner UID. Configuration sets one CPU
-thread, a 1536 MiB container limit, a 512 MiB host reserve and a 256 MiB
+thread, a 2304 MiB container limit, a 512 MiB host reserve and a 256 MiB
 in-process reserve. The job refuses to train if available host memory cannot
-meet that envelope. VM1 has 4.9 GiB of RAM and 2 CPUs, and the MLflow
-container alone uses about 1.9 GiB, which leaves about 2.3 GiB available. The
-limits are sized for the smoke profile. The full profile needs a measured peak
-before its limit is raised, and it may not fit on VM1 alongside MLflow.
+meet that envelope. VM1 has 4.9 GiB of RAM and 2 CPUs. MLflow uses 1.1 to
+1.9 GiB, which leaves about 2.3 to 3.1 GiB available.
+
+The smoke profile completed within a 1536 MiB limit (1.28 GiB process peak).
+The full profile ran out of memory under that limit: the container held about
+1.2 GiB through feature engineering and was killed within seconds of fitting
+starting. Before loading the training matrix, `load_into_ram` compares the
+float32 matrix size and the in-process reserve with the host's available memory
+and the headroom under the container's cgroup v2 limit, whichever is smaller.
+A fit that does not fit therefore stops with a `MemoryError` that states the
+required size, instead of being killed without a message.
 
 Stage reports measure elapsed seconds and sampled Python-process peak RSS.
 The whole-run measure includes preparation, fitting and evaluation. It does not

@@ -75,7 +75,7 @@ def history_pairs(settings):
 
 def stage_train(archive, period, output, batch_size=50000):
     """Recreate only the published training partition using the LAIA split code."""
-    from scripts.create_temporal_splits import assign_batch
+    from src.data.temporal_split import assign_batch
 
     output = Path(output)
     if output.exists():

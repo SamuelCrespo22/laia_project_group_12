@@ -140,8 +140,13 @@ def test_bundle_switch_and_rollback(deployment, smoke_fails):
     result = deployment.run("--after-image", "abc", check=False)
     assert result.returncode == int(smoke_fails), result.stderr
     assert any("--version 4" in call for call in deployment.docker_calls())
-    assert any("chown api 10001:10001 /app/bts" in call for call in deployment.docker_calls())
-    assert any("PeriodPredictor" in call and "2023-07-31" in call for call in deployment.docker_calls())
+    assert any(
+        "chown api 10001:10001 /app/bts" in call for call in deployment.docker_calls()
+    )
+    assert any(
+        "PeriodPredictor" in call and "2023-07-31" in call
+        for call in deployment.docker_calls()
+    )
     assert deployment.model.read_text().strip() == "model-3"
     assert not (deployment.home / ".deploy-model.previous").exists()
     if smoke_fails:

@@ -126,11 +126,11 @@ def run_rankings(index, prepared, cache, config):
 
     from src.data.preprocessor import CLASSES
     from src.models import artifacts
-    from src.models.artifacts import read_json, resume_json
+    from src.models.artifacts import configuration, key, read_json, resume_json
+    from src.models.coreset import FoldData
     from src.models.evaluation import evaluate_precomputed as evaluate
-    from src.models.experiments import configuration, key, worker_limits
+    from src.models.experimental.temporal import worker_limits
     from src.models.factory import fit_precomputed as fit
-    from src.models.feature_selection import FoldData
     from src.models.resources import measure
 
     folder = cache / "exactness" / f"fold-{index}"

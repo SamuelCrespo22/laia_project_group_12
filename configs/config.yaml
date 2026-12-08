@@ -339,20 +339,14 @@ compatibility:
       module: scripts.evaluate_model_months
       symbols: {}
     scripts.import_nodrift_mlflow:
-      module: scripts.import_colab_runs
+      module: src.models.tracking
       symbols:
         FrozenNodrift: FrozenFeatureModel
-    scripts.promote_nodrift_mlflow:
-      module: scripts.promote_imported_model
-      symbols: {}
     scripts.sync_nodrift_bundle:
       module: scripts.sync_model_bundle
       symbols: {}
     scripts.validate_nodrift_replay:
       module: scripts.validate_feature_replay
-      symbols: {}
-    scripts.verify_nodrift_mlflow:
-      module: scripts.verify_colab_import
       symbols: {}
   environment:
     PERIOD_CLASSIFY: NODRIFT_CLASSIFY

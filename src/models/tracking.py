@@ -540,7 +540,9 @@ def register_fixed_candidate(
             {"features": frozen["sampling_features"]},
             "features/sampling_features.json",
         )
-        mlflow.log_artifact(str(bundle / "training_source/configs/config.yaml"), "config")
+        mlflow.log_artifact(
+            str(bundle / "training_source/configs/config.yaml"), "config"
+        )
         mlflow.log_artifact(config["training"]["fixed"]["winner_config"], "config")
         mlflow.log_artifact(str(output / "report.json"))
         for path in sorted((output / "samples").rglob("*")):

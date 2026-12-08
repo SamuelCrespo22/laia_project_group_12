@@ -30,7 +30,9 @@ def leverage_bases(batches, width, classes):
             if not len(block):
                 continue
             mask = np.isfinite(block)
-            joint = np.concatenate((np.where(mask, block, 0), mask), axis=1, dtype=np.float64)
+            joint = np.concatenate(
+                (np.where(mask, block, 0), mask), axis=1, dtype=np.float64
+            )
             moments[label] += joint.T @ joint
     if (counts == 0).any():
         raise ValueError("Every class must occur in the training fold")
@@ -40,11 +42,17 @@ def leverage_bases(batches, width, classes):
         observed = gram[width:, width:]
         cross = gram[:width, width:]
         diagonal = np.diag(observed)
-        means = np.divide(np.diag(cross), diagonal, out=np.zeros(width), where=diagonal > 0)
+        means = np.divide(
+            np.diag(cross), diagonal, out=np.zeros(width), where=diagonal > 0
+        )
         offset = cross * means[None, :]
-        centered = gram[:width, :width] - offset - offset.T + observed * np.outer(means, means)
+        centered = (
+            gram[:width, :width] - offset - offset.T + observed * np.outer(means, means)
+        )
         variance = np.diag(centered) / count
-        valid = variance > np.finfo(np.float64).eps * np.maximum(1, np.diag(gram)[:width] / count)
+        valid = variance > np.finfo(np.float64).eps * np.maximum(
+            1, np.diag(gram)[:width] / count
+        )
         scale = np.sqrt(variance[valid])
         standardized = centered[np.ix_(valid, valid)] / np.outer(scale, scale)
         eigenvalues, eigenvectors = np.linalg.eigh(standardized)
@@ -82,5 +90,7 @@ def sampled_positions(batches, quotas, seed, bases=None):
             rows[label], priorities[label] = candidates[order], keys[order]
         offset += len(y)
     if [len(group) for group in rows] != list(quotas):
-        raise ValueError("The training stream did not contain the expected class quotas")
+        raise ValueError(
+            "The training stream did not contain the expected class quotas"
+        )
     return np.sort(np.concatenate(rows))

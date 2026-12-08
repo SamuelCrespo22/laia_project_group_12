@@ -351,7 +351,7 @@ historical feature context only. They do not execute cross-validation.
 recorded by the original Colab preparation. Every run verifies that snapshot.
 
 The original `mature`, `take_rows`, `supplement` and `fit` implementations are
-shared in `src.models.feature_selection and src.models.factory`; the experimental Colab callers import those
+shared in `src.models.coreset` and `src.models.factory`; the experimental Colab callers import those
 functions as well. Leverage bases, class quotas, weighted sampling, FoldData,
 encoding, the feature generator and metric accumulator remain shared. Replay uses
 the same visible-predecessor and interval rules as the production API. Optional
@@ -458,10 +458,10 @@ experimental entrypoints remain supported:
 
 | Stage | Shared implementation | Official stage |
 | --- | --- | --- |
-| Preparation and temporal baselines | models.experiments.prepare / TemporalExperiment | prepare / baseline |
-| Rankings and top-k evaluation | models.feature_rankings.run_rankings | ranking |
-| Joint feature-window and hyperparameter search | models.search.run_joint_search | optimize |
-| Historical refits | models.train.run_refit | refit |
+| Preparation and temporal baselines | models.experimental.temporal.prepare / TemporalExperiment | prepare / baseline |
+| Rankings and top-k evaluation | models.experimental.rankings.run_rankings | ranking |
+| Joint feature-window and hyperparameter search | models.experimental.joint_search.run_joint_search | optimize |
+| Historical refits | models.experimental.refit.run_refit | refit |
 
 The joint study preserves its original two development folds and remaining-fold
 assessment, TPE sampler, seeded search, reference checks and SQLite persistence.
@@ -469,7 +469,7 @@ Original notebooks LAIA_Progressive5.ipynb, LAIA_Optuna_Joint.ipynb and
 LAIA_Final_Refit.ipynb remain available. The original ZIP snapshots remain intact.
 
 Shared code lives in the existing modules: dataset for raw/calendar reads,
-replay and selection_dataset for feature generation, feature_selection for
+replay and selection_dataset for feature generation, coreset for
 FoldData and incremental supplements, leverage_sampling for quotas and leverage
 races, factory.fit_precomputed for estimator fitting, and evaluation for metrics.
 The operational profile uses frozen columns and one final fit. Experimental
@@ -488,15 +488,22 @@ an independently authorized experimental execution.
 
 ## Code organization and compatibility
 
-The project has one public training entrypoint, src.models.train. The fixed
-profile and experimental profile reuse dataset, selection_dataset, replay,
-leverage_sampling, feature_rankings, factory, evaluation, artifacts and tracking.
-Temporal experiment orchestration lives in experiments; Optuna lives in search;
-final fitting and refitting live in train. Model-specific module filenames have
-been removed. No experimental algorithms were replaced by the operational profile.
+The project has one public training entrypoint, src.models.train. It imports
+each mode only when that mode runs:
 
-Model import and audit utilities are named by responsibility: import_colab_runs,
-verify_colab_import, promote_imported_model, sync_model_bundle,
+| Package | Contents | Used by |
+| --- | --- | --- |
+| `src/models` | dataset, coreset, leverage_sampling, factory, transformers, evaluation, artifacts, tracking, resources | every mode |
+| `src/models` | experiments (temporal CV), search (ablations and staged A/B/C search) | baseline, ablations, sequential |
+| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, joint_search (Optuna), selection, refit | experimental only |
+
+Fixed retraining never imports `src.models.experimental`; a test enforces it.
+No experimental algorithm was replaced. Tests compare the moved functions with
+the original Colab archives. One-off Colab studies (Top 25 CVTT comparisons,
+CoreTab coresets) and the completed Colab-to-MLflow import were removed on
+8 December 2026. They remain in git history before commit `b193ade`.
+
+Deployment and audit utilities are named by responsibility: sync_model_bundle,
 validate_feature_replay, audit_feature_availability and evaluate_model_months.
 Historical registry identifiers, source archive names and serialized Python
 module aliases are data in configs/config.yaml under mlflow.historical_import

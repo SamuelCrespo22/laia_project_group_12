@@ -945,19 +945,29 @@ def test_tracked_runs_register_and_dry_run_keeps_champion(
     assert run.data.params["features"] == "217"
     assert run.data.params["sampling_features"] == "25"
     assert run.data.tags["coreset_sha256"] == run.data.tags["coreset_sha256"].lower()
-    for key in ("val_macro_f1", "val_accuracy", "dummy_macro_f1",
-                "stage.sampling.seconds", "stage.fitting.rss_peak_bytes",
-                "stage.evaluation.seconds", "total.rss_peak_bytes"):
+    for key in (
+        "val_macro_f1",
+        "val_accuracy",
+        "dummy_macro_f1",
+        "stage.sampling.seconds",
+        "stage.fitting.rss_peak_bytes",
+        "stage.evaluation.seconds",
+        "total.rss_peak_bytes",
+    ):
         assert key in run.data.metrics, key
     logged = {a.path for a in client.list_artifacts(run.info.run_id, "evaluation")}
     assert "evaluation/confusion_matrix.csv" in logged
     features = client.list_artifacts(run.info.run_id, "features")
     assert {a.path for a in features} == {
-        "features/selected_features.json", "features/sampling_features.json"
+        "features/selected_features.json",
+        "features/sampling_features.json",
     }
 
     second = training.run_fixed(
-        training_config, tmp_path / "smoke", promotion="dry-run", profile="smoke",
+        training_config,
+        tmp_path / "smoke",
+        promotion="dry-run",
+        profile="smoke",
         smoke_days=1,
     )
     registry = second["registry"]
@@ -1032,23 +1042,54 @@ def test_official_workflow_uses_vm1_and_real_entrypoint():
 
 def test_smoke_profile_limits_days_and_never_promotes(training_config, tmp_path):
     days = pd.date_range("2022-08-01", "2023-06-30")
-    bounds = list(map(pd.Timestamp, ["2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"]))
+    bounds = list(
+        map(pd.Timestamp, ["2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"])
+    )
     kept = training.limit_days(days, bounds, 2)
     assert list(kept.strftime("%Y-%m-%d")) == [
-        "2022-08-08", "2022-08-09", "2022-11-25", "2022-11-26", "2023-02-15", "2023-02-16"
+        "2022-08-08",
+        "2022-08-09",
+        "2022-11-25",
+        "2022-11-26",
+        "2023-02-15",
+        "2023-02-16",
     ]
     with pytest.raises(ValueError, match="smoke run cannot apply"):
         training.run_fixed(
-            training_config, tmp_path / "x", tracking=False, profile="smoke",
+            training_config,
+            tmp_path / "x",
+            tracking=False,
+            profile="smoke",
             promotion="apply",
         )
     assert not (tmp_path / "x").exists()
     with pytest.raises(SystemExit):
-        training.main(["--config", str(training_config), "--mode", "fixed",
-                       "--profile", "smoke", "--promotion", "apply", "--no-tracking"])
+        training.main(
+            [
+                "--config",
+                str(training_config),
+                "--mode",
+                "fixed",
+                "--profile",
+                "smoke",
+                "--promotion",
+                "apply",
+                "--no-tracking",
+            ]
+        )
     with pytest.raises(SystemExit):
-        training.main(["--config", str(training_config), "--mode", "fixed",
-                       "--no-promote", "--promotion", "apply", "--no-tracking"])
+        training.main(
+            [
+                "--config",
+                str(training_config),
+                "--mode",
+                "fixed",
+                "--no-promote",
+                "--promotion",
+                "apply",
+                "--no-tracking",
+            ]
+        )
 
 
 @pytest.mark.parametrize(
@@ -1199,7 +1240,7 @@ def test_registration_can_stage_without_touching_champion(
 
 
 def test_experimental_entrypoint_delegates_the_original_pipeline(tmp_path, monkeypatch):
-    from src.models import experiments
+    from src.models import experimental
 
     config = yaml.safe_load(Path("configs/config.yaml").read_text())
     path = tmp_path / "project.yaml"
@@ -1216,23 +1257,23 @@ def test_experimental_entrypoint_delegates_the_original_pipeline(tmp_path, monke
 
     modules = {
         "optuna": SimpleNamespace(),
-        "src.models.experiments": SimpleNamespace(
+        "src.models.experimental.temporal": SimpleNamespace(
             configuration=lambda path: {"seed": 42},
             prepare=lambda *a: events.append(("prepare",)),
             TemporalExperiment=experiment,
         ),
-        "src.models.feature_rankings": SimpleNamespace(
+        "src.models.experimental.rankings": SimpleNamespace(
             run_rankings=lambda fold, *a: events.append(("ranking", fold)),
         ),
-        "src.models.search": SimpleNamespace(
+        "src.models.experimental.joint_search": SimpleNamespace(
             run_joint_search=lambda args: events.append(("optimize", args.trials)),
         ),
-        "src.models.train": SimpleNamespace(
+        "src.models.experimental.refit": SimpleNamespace(
             run_refit=lambda args: events.append(("refit", args.study.name)),
         ),
     }
-    monkeypatch.setattr(experiments, "import_module", modules.__getitem__)
-    monkeypatch.setattr("scripts.create_temporal_splits.build_splits", lambda *a: None)
+    monkeypatch.setattr(experimental, "import_module", modules.__getitem__)
+    monkeypatch.setattr("src.data.temporal_split.build_splits", lambda *a: None)
     result = training.main(
         [
             "--config",
@@ -1254,7 +1295,7 @@ def test_experimental_entrypoint_delegates_the_original_pipeline(tmp_path, monke
         ("refit", "study"),
     ]
     with pytest.raises(ValueError, match="must follow"):
-        experiments.run_experimental(config, path, ["refit", "prepare"])
+        experimental.run_experimental(config, path, ["refit", "prepare"])
 
 
 def test_original_colab_algorithms_preserved():
@@ -1305,13 +1346,13 @@ def test_original_colab_algorithms_preserved():
             assert normalized_function(
                 archive.read("src/models/feature_rankings.py"), function
             ) == normalized_function(
-                Path("src/models/feature_rankings.py").read_text(),
+                Path("src/models/experimental/rankings.py").read_text(),
                 function,
             )
         assert normalized_function(
             archive.read(sources["temporal"]), "temporal_plan"
         ) == normalized_function(
-            Path("src/models/experiments.py").read_text(),
+            Path("src/models/experimental/temporal.py").read_text(),
             "temporal_plan",
         )
     with zipfile.ZipFile(overlay) as archive:
@@ -1321,7 +1362,9 @@ def test_original_colab_algorithms_preserved():
                 archive.read(name), "run"
             ) == normalized_function(
                 Path(
-                    "src/models/search.py" if role == "joint" else "src/models/train.py"
+                    "src/models/experimental/joint_search.py"
+                    if role == "joint"
+                    else "src/models/experimental/refit.py"
                 ).read_text(),
                 "run_joint_search" if role == "joint" else "run_refit",
             )
@@ -1341,7 +1384,7 @@ def test_incremental_supplement_matches_original_colab(tmp_path):
 
     from src.features.flightsense import RATE_KEYS
     from src.features.selection_dataset import RATES_INPUT
-    from src.models import artifacts, feature_selection, leverage_sampling
+    from src.models import artifacts, coreset, leverage_sampling
 
     historical = yaml.safe_load(Path("configs/config.yaml").read_text())["mlflow"][
         "historical_import"
@@ -1366,7 +1409,7 @@ def test_incremental_supplement_matches_original_colab(tmp_path):
         "RATE_KEYS": RATE_KEYS,
         "RATES_INPUT": RATES_INPUT,
         "artifacts": artifacts,
-        "FoldData": feature_selection.FoldData,
+        "FoldData": coreset.FoldData,
         "class_quotas": leverage_sampling.class_quotas,
         "leverage_bases": leverage_sampling.leverage_bases,
         "sampled_positions": leverage_sampling.sampled_positions,
@@ -1393,7 +1436,7 @@ def test_incremental_supplement_matches_original_colab(tmp_path):
         tmp_path / "reference",
         {"seed": 42, "batch_size": 32},
     )
-    actual, actual_total = feature_selection.supplement(
+    actual, actual_total = coreset.supplement(
         *args,
         tmp_path / "current",
         {"seed": 42, "batch_size": 32},
@@ -1423,3 +1466,20 @@ def test_historical_serialized_model_imports_resolve():
             importlib.import_module(entry["module"]),
             current_symbol,
         )
+
+
+def test_fixed_training_does_not_load_experimental_or_script_code():
+    """Operational retraining imports neither the Colab research code nor scripts."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys, src.models.train; "
+        "bad = sorted(m for m in sys.modules if m.startswith("
+        "('src.models.experimental', 'optuna', 'scripts'))); "
+        "print(bad); sys.exit(bool(bad))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

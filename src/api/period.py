@@ -175,7 +175,9 @@ class PeriodPredictor:
                 data, _, _ = self.daily(pd.Timestamp(day))
             except (CoverageError, NoServiceRows, Timeout, OSError, pa.ArrowException):
                 LOGGER.warning(
-                    "feature pipeline /classify history unavailable for %s", day, exc_info=True
+                    "feature pipeline /classify history unavailable for %s",
+                    day,
+                    exc_info=True,
                 )
                 continue
             rows = defaultdict(list)
@@ -216,7 +218,9 @@ class PeriodPredictor:
                         zip(unique, self.model.predict_proba(data.matrix[unique]))
                     )
                 except Exception:
-                    LOGGER.exception("feature pipeline /classify inference failed for %s", day)
+                    LOGGER.exception(
+                        "feature pipeline /classify inference failed for %s", day
+                    )
                     continue
                 for position, index in matches.items():
                     scores = classified[index]
@@ -280,7 +284,9 @@ class PeriodPredictor:
                 )
                 continue
             except (OSError, pa.ArrowException):
-                LOGGER.exception("feature pipeline archive or feature cache read/write failed")
+                LOGGER.exception(
+                    "feature pipeline archive or feature cache read/write failed"
+                )
                 result["coverage"].append(
                     {
                         "service_date": stamp,

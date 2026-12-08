@@ -20,7 +20,7 @@ from src.data.preprocessor import (
 )
 from src.features.flightsense import RATE_KEYS
 from src.features.replay import FrozenTransform, Replay
-from src.models.resources import measure
+from src.models.evaluation import measure
 
 
 def read(path):

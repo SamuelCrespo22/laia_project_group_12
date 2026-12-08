@@ -18,7 +18,7 @@ deployment_limit: 6
 
 study_name: flight-delay-joint-search
 
-# Optuna search spaces (src/models/search.py::suggest): dotted path into the
+# Optuna search spaces (src/models/experiments.py::suggest): dotted path into the
 # candidate -> distribution, suggested in this order. A string bound or choice
 # is resolved by the caller: window_sets / window_limit come from the feature
 # windows that every fold can supply.

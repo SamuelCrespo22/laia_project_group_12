@@ -19,8 +19,8 @@ from sklearn.preprocessing import StandardScaler
 from src.data.preprocessor import CLASSES, load_config
 from src.models import experiments
 from src.models.artifacts import describe_pipeline
+from src.models.experiments import ablations, sequential
 from src.models.factory import build_pipeline, create_estimator, create_model
-from src.models.search import ablations, sequential
 from src.models.train import main
 from src.models.transformers import (
     FlightFeatures,
@@ -461,7 +461,7 @@ def test_history_projects_and_aligns_after_filtering(environment, tmp_path):
 
 @pytest.mark.parametrize("stage", ["A", "B", "C"])
 def test_isolated_stages_deterministic_and_log_loss_tie_break(stage, environment):
-    from src.models.search import rank
+    from src.models.experiments import rank
 
     reference = modular()
     settings = {

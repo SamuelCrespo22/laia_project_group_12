@@ -22,9 +22,8 @@ from src.features.temporal_audit import FEATURE_SEMANTICS
 from src.models import artifacts
 from src.models.coreset import FoldData, enrich_sample, prepare_sample
 from src.models.dataset import eligible_training_days
-from src.models.evaluation import evaluate_bundle
+from src.models.evaluation import evaluate_bundle, measure
 from src.models.factory import fit_precomputed
-from src.models.resources import measure
 from src.models.tracking import check_server, register_fixed_candidate
 
 

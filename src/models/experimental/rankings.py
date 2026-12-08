@@ -129,9 +129,9 @@ def run_rankings(index, prepared, cache, config):
     from src.models.artifacts import configuration, key, read_json, resume_json
     from src.models.coreset import FoldData
     from src.models.evaluation import evaluate_precomputed as evaluate
+    from src.models.evaluation import measure
     from src.models.experimental.temporal import worker_limits
     from src.models.factory import fit_precomputed as fit
-    from src.models.resources import measure
 
     folder = cache / "exactness" / f"fold-{index}"
     marker = folder / "00-baseline" / "winner.json"

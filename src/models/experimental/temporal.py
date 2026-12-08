@@ -21,11 +21,9 @@ from threadpoolctl import threadpool_limits
 
 from src.data.preprocessor import CLASSES, filter_valid_flights, load_config
 from src.data.temporal_split import load_published_splits, load_split_config
-from src.features.dataset import build_feature_dataset
 from src.features.flightsense import RATE_KEYS, V2, airport_zones, timed_flights
-from src.features.generate import _timed_histories
+from src.features.generate import RELATIONS, _timed_histories, build_feature_dataset
 from src.features.history import history_entity_name
-from src.features.relations import RELATIONS
 from src.features.selection_dataset import (
     _features_for_day,
     _period_rows,
@@ -37,11 +35,10 @@ from src.models import artifacts
 from src.models.artifacts import configuration, key, read_json, resume_json
 from src.models.coreset import FoldData, class_quotas, leverage_bases, sampled_positions
 from src.models.dataset import eligible_training_days as eligible_training_days
-from src.models.evaluation import EvaluationAccumulator
+from src.models.evaluation import EvaluationAccumulator, measure
 from src.models.experimental.rankings import ranked, train_rankings
 from src.models.experiments import temporal_blocks
 from src.models.factory import build_pipeline
-from src.models.resources import measure
 from src.models.transformers import validate_scheduled_features
 
 BASE = Path("configs/config.yaml")
@@ -898,7 +895,7 @@ class TemporalExperiment:
     def optuna(self, best, evaluate_candidate, workers, threads):
         import optuna
 
-        from src.models.search import optimize
+        from src.models.experiments import optimize
 
         results = [evaluate_candidate(best)]
 

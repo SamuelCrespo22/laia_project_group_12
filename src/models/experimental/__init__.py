@@ -21,13 +21,10 @@ def run_experimental(config, config_path, stages, output_dir=None):
     settings = config["training"]["experimental"]
     modules = {}
     required = ["temporal"]
-    for stage, module in (
-        ("ranking", "rankings"),
-        ("optimize", "joint_search"),
-        ("refit", "refit"),
-    ):
-        if stage in stages:
-            required.append(module)
+    if "ranking" in stages:
+        required.append("rankings")
+    if set(stages) & {"optimize", "refit"}:
+        required.append("study")
     try:
         if set(stages) & {"optimize", "refit"}:
             import_module("optuna")
@@ -92,9 +89,9 @@ def run_experimental(config, config_path, stages, output_dir=None):
                     study=paths["study"],
                 )
                 run = (
-                    modules["joint_search"].run_joint_search
+                    modules["study"].run_joint_search
                     if stage == "optimize"
-                    else modules["refit"].run_refit
+                    else modules["study"].run_refit
                 )
                 with FileLock(str(paths["study"] / "study.lock"), timeout=0):
                     if stage == "refit":

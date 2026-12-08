@@ -91,7 +91,7 @@ python -m scripts.check_serving_compose --restored-from data/interim/compose-smo
 
 Para repetir os testes de recuperação e ingestão com uma fonte local de
 teste, executar `pytest tests/test_period_serving.py tests/test_ingestion.py
-tests/test_temporal_audit.py tests/test_feature_replay.py tests/test_api.py`
+tests/test_features.py tests/test_api.py`
 no ambiente de desenvolvimento, com `TEST_MODEL_ROOT` a apontar
 para o diretório que contém `model.joblib` e `nodrift/current.json`.
 O teste de fluxo usa um ZIP de teste no ponto de download e executa o

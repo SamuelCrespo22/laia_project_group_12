@@ -326,7 +326,7 @@ def fit_precomputed(fold, names, candidate, config, threads):
     import xgboost as xgb
 
     from src.data.preprocessor import CLASSES
-    from src.models.resources import measure
+    from src.models.evaluation import measure
 
     matrix, labels = fold.resident[True]
     if names != fold.resident_names:

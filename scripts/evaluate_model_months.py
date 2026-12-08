@@ -19,7 +19,7 @@ from src.data.preprocessor import (
 )
 from src.features.replay import FrozenTransform, Replay
 from src.features.temporal_audit import month_end
-from src.models.resources import measure
+from src.models.evaluation import measure
 
 
 def digest(path):

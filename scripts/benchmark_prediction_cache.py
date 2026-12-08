@@ -15,7 +15,7 @@ from scripts.evaluate_model_months import (
     verified_sources,
 )
 from src.features.replay import FrozenTransform, Replay
-from src.models.resources import measure
+from src.models.evaluation import measure
 
 
 def main(argv=None):

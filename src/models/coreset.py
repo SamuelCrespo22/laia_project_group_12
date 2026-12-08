@@ -23,7 +23,7 @@ from src.features.replay import Replay, category_mappings, encode_matrix, labell
 from src.features.selection_dataset import RATES_INPUT
 from src.features.temporal_audit import month_end
 from src.models import artifacts
-from src.models.resources import measure
+from src.models.evaluation import measure
 
 
 def _json(path):

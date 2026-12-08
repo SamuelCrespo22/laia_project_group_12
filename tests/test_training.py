@@ -1265,10 +1265,8 @@ def test_experimental_entrypoint_delegates_the_original_pipeline(tmp_path, monke
         "src.models.experimental.rankings": SimpleNamespace(
             run_rankings=lambda fold, *a: events.append(("ranking", fold)),
         ),
-        "src.models.experimental.joint_search": SimpleNamespace(
+        "src.models.experimental.study": SimpleNamespace(
             run_joint_search=lambda args: events.append(("optimize", args.trials)),
-        ),
-        "src.models.experimental.refit": SimpleNamespace(
             run_refit=lambda args: events.append(("refit", args.study.name)),
         ),
     }
@@ -1358,12 +1356,13 @@ def test_original_colab_algorithms_preserved():
             "temporal_plan",
         )
     with zipfile.ZipFile(overlay) as archive:
-        # The joint search now runs through src.models.search.optimize; its
-        # space is YAML and is checked by test_joint_search_space_matches_colab.
+        # The joint search now runs through src.models.experiments.optimize; its
+        # space is YAML and is checked by
+        # test_yaml_search_spaces_reproduce_original_optuna_sampling.
         assert normalized_function(
             archive.read(sources["refit"]), "run"
         ) == normalized_function(
-            Path("src/models/experimental/refit.py").read_text(), "run_refit"
+            Path("src/models/experimental/study.py").read_text(), "run_refit"
         )
         assert normalized_function(
             archive.read(sources["progressive"]), "fit"
@@ -1524,7 +1523,7 @@ def _score(candidate):
 
 def test_yaml_search_spaces_reproduce_original_optuna_sampling():
     optuna = pytest.importorskip("optuna")
-    from src.models.search import optimize
+    from src.models.experiments import optimize
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     spaces = yaml.safe_load(Path("configs/experimental_optimization.yaml").read_text())[
@@ -1602,7 +1601,7 @@ def test_yaml_search_spaces_reproduce_original_optuna_sampling():
 
 def test_optimize_resumes_a_stored_study_and_fails_broken_trials(tmp_path):
     optuna = pytest.importorskip("optuna")
-    from src.models.search import optimize
+    from src.models.experiments import optimize
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     space = {"xgb.max_depth": {"type": "int", "low": 2, "high": 4}}

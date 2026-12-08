@@ -10,23 +10,29 @@ provide prediction_at and, optionally, the known_tail assignment.
 
 import argparse
 import json
+from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 
 import pandas as pd
 
-from src.features.composition import CATEGORIES, METRICS
-from src.features.dataset import build_feature_dataset, write_feature_dataset
 from src.features.history import (
+    CATEGORIES,
     ENTITIES,
     LOCAL_SCHEDULE_SIGNALS,
+    METRICS,
     SIGNALS,
     _time,
+    enrich_history,
     history_entity_name,
     scheduled_departure_wall_time,
 )
-from src.features.operations import aircraft_history, airport_events, operation_interval
-from src.features.relations import RELATIONS
+from src.features.operations import (
+    aircraft_history,
+    airport_events,
+    individual_features,
+    operation_interval,
+)
 
 AIRCRAFT = {"AV", "AVO", "AVR"}
 DEPARTURE_SIGNALS = ("departure_delay", "departure_delay_severity", "departure_delayed")
@@ -362,3 +368,172 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+@dataclass(frozen=True)
+class Relation:
+    left: str
+    right: str
+    signal: str = "arrival_delay"
+    operator: str = "difference"
+    right_signal: str | None = None
+
+
+RELATIONS = {
+    **{
+        f"{name}_delay_difference": Relation(left, right)
+        for name, left, right in (
+            ("origin_destination", "O", "D"),
+            ("carrier_origin", "CO", "O"),
+            ("carrier_destination", "CD", "D"),
+            ("carrier_route", "CR", "R"),
+            ("aircraft_carrier", "AV", "C"),
+            ("route_origin", "R", "O"),
+            ("route_destination", "R", "D"),
+            ("route_global", "R", "G"),
+            ("carrier_global", "C", "G"),
+            ("airport_global", "A_origin_from_airport", "G"),
+            ("route_reverse", "R", "R_reverse"),
+        )
+    },
+    **{
+        name: Relation(left, right, "flight_count", "ratio")
+        for name, left, right in (
+            ("origin_destination_traffic_ratio", "O", "D"),
+            ("route_reverse_traffic_ratio", "R", "R_reverse"),
+            ("carrier_origin_market_share", "CO", "O"),
+            ("carrier_destination_market_share", "CD", "D"),
+            ("carrier_route_market_share", "CR", "R"),
+            ("carrier_origin_dependency", "CO", "C"),
+            ("carrier_destination_dependency", "CD", "C"),
+            ("carrier_route_dependency", "CR", "C"),
+            ("route_origin_traffic_share", "R", "O"),
+            ("route_destination_traffic_share", "R", "D"),
+            ("aircraft_route_familiarity", "AVR", "AV"),
+            ("aircraft_airport_familiarity", "AVO", "AV"),
+        )
+    },
+    "origin_destination_traffic_difference": Relation("O", "D", "flight_count"),
+    "relative_delay_recovery": Relation("CR", "R", "delay_recovery"),
+    "relative_cancellation_rate": Relation("CR", "R", "cancelled"),
+    "relative_duration_deviation": Relation("CR", "R", "duration_deviation"),
+    "departure_arrival_imbalance": Relation(
+        "A_origin",
+        "A_origin_from_dest",
+        "departure_count",
+        right_signal="arrival_count",
+    ),
+}
+
+
+def relational_features(frame, relations):
+    """Apply named differences or ratios to matching window/calculator columns.
+
+    Pass an aligned frame with the same clock, event definition and units on
+    both sides. Use a custom Relation for other signals or entity pairs.
+    """
+    columns = {}
+    for name, relation in relations.items():
+        if relation.operator not in {"difference", "ratio"}:
+            raise ValueError(f"Unknown relational operator: {relation.operator}")
+        left_prefix = f"{relation.left}__{relation.signal}__"
+        right_signal = relation.right_signal or relation.signal
+        right_prefix = f"{relation.right}__{right_signal}__"
+        matches = 0
+        for column in frame:
+            if not column.startswith(left_prefix):
+                continue
+            suffix = column[len(left_prefix) :]
+            right_column = right_prefix + suffix
+            if right_column in frame:
+                left, right = frame[column], frame[right_column]
+                value = (
+                    left - right
+                    if relation.operator == "difference"
+                    else left / right.where(right.ne(0))
+                )
+                columns[f"{name}__{suffix}"] = value
+                matches += 1
+        if not matches:
+            raise ValueError(f"No matching windows and calculators for {name}")
+    return pd.concat([frame, pd.DataFrame(columns, index=frame.index)], axis=1)
+
+
+def build_feature_dataset(flights, histories, *, individual=True, relations=None):
+    """Apply independent streams of (observations, history settings).
+
+    Pass already split and labelled flights to preserve the original target and
+    split membership. Histories may span splits and are joined as of each row's
+    cutoff. Returns the enriched frame and a provenance manifest.
+    """
+    enriched = flights.copy()
+    if individual:
+        derived = individual_features(flights)
+        for name in derived.columns.difference(flights.columns):
+            enriched[name] = derived[name].array
+    features = {
+        name: {"family": "individual", "availability": "scheduled inputs"}
+        for name in enriched.columns.difference(flights.columns)
+    }
+    blocks = [enriched]
+    for observations, settings in histories:
+        history = enrich_history(flights, observations, **settings)
+        added = history.columns.difference(flights.columns)
+        if any(name in features for name in added):
+            raise ValueError("History configurations produce duplicate feature names")
+        blocks.append(history[added])
+        for name in added:
+            entity, signal, window, calculator = name.split("__", 3)
+            definition = SIGNALS[signal]
+            inputs = definition.columns
+            if signal in METRICS:
+                inputs = CATEGORIES[METRICS[signal][0]][0]
+            if "actual_duration" in inputs and "actual_duration" not in observations:
+                inputs = tuple(col for col in inputs if col != "actual_duration") + (
+                    "CRS_ELAPSED_TIME",
+                    "ARR_DELAY",
+                    "DEP_DELAY",
+                )
+            features[name] = {
+                "family": "history",
+                "entity": entity,
+                "keys": ENTITIES["A" if entity.startswith("A_") else entity],
+                "signal": signal,
+                "inputs": list(dict.fromkeys(inputs)),
+                "window_and_resolution": window,
+                "calculator": calculator,
+                "availability": settings["available_column"],
+                "cutoff": settings["cutoff_column"],
+                "clock": (
+                    "origin wall time" if settings.get("local_schedule") else "UTC"
+                ),
+            }
+    enriched = pd.concat(blocks, axis=1)
+    if relations:
+        previous = enriched.columns
+        enriched = relational_features(enriched, relations)
+        for name in enriched.columns.difference(previous):
+            relation, suffix = name.split("__", 1)
+            rules = relations[relation]
+            features[name] = {
+                "family": "relation",
+                "operator": rules.operator,
+                "inputs": [
+                    f"{rules.left}__{rules.signal}__{suffix}",
+                    f"{rules.right}__{rules.right_signal or rules.signal}__{suffix}",
+                ],
+            }
+    return enriched, {"rows": len(enriched), "features": features}
+
+
+def write_feature_dataset(frame, manifest, output):
+    """Write the enriched Parquet and its JSON feature manifest to new paths."""
+    output = Path(output)
+    if output.suffix != ".parquet":
+        raise ValueError("Feature dataset output must end in .parquet")
+    metadata = output.with_suffix(".manifest.json")
+    if output.exists() or metadata.exists():
+        raise FileExistsError("Choose a new feature dataset output path")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_parquet(output, index=False)
+    metadata.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

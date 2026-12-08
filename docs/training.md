@@ -460,14 +460,14 @@ experimental entrypoints remain supported:
 | --- | --- | --- |
 | Preparation and temporal baselines | models.experimental.temporal.prepare / TemporalExperiment | prepare / baseline |
 | Rankings and top-k evaluation | models.experimental.rankings.run_rankings | ranking |
-| Joint feature-window and hyperparameter search | models.experimental.joint_search.run_joint_search | optimize |
-| Historical refits | models.experimental.refit.run_refit | refit |
+| Joint feature-window and hyperparameter search | models.experimental.study.run_joint_search | optimize |
+| Historical refits | models.experimental.study.run_refit | refit |
 
 The joint study preserves its original two development folds and remaining-fold
 assessment, TPE sampler, seeded search, reference checks and SQLite persistence.
 
 Both Optuna searches (temporal step 8 and the joint study) run through one loop,
-`src.models.search.optimize`. Their spaces are declared under `search_spaces` in
+`src.models.experiments.optimize`. Their spaces are declared under `search_spaces` in
 configs/experimental_optimization.yaml: a dotted path into the candidate
 (`xgb.max_depth`, `k`, `windows`) maps to an `int`, `float` or `categorical`
 distribution, with optional `step` and `log`. A string bound such as
@@ -505,9 +505,10 @@ each mode only when that mode runs:
 
 | Package | Contents | Used by |
 | --- | --- | --- |
-| `src/models` | dataset, coreset, factory, transformers, evaluation, artifacts, tracking, resources | every mode |
-| `src/models` | experiments (temporal CV), search (ablations, staged A/B/C search, Optuna loop) | baseline, ablations, sequential, experimental |
-| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, joint_search (Optuna), refit | experimental only |
+| `src/models` | dataset, coreset, factory, transformers, evaluation (metrics and resource sampling), artifacts, tracking | every mode |
+| `src/models` | experiments (temporal CV, ablations, staged A/B/C search, Optuna loop) | baseline, ablations, sequential, experimental |
+| `src/features` | history (entities, windows, categorical composition), generate (feature datasets and relations), selection_dataset (sampling datasets, global history), operations, flightsense, replay, temporal_audit | every mode and serving |
+| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, study (Optuna joint study and refits) | experimental only |
 
 Fixed retraining never imports `src.models.experimental`; a test enforces it.
 No experimental algorithm was replaced. Tests compare the moved functions with

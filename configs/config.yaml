@@ -184,9 +184,9 @@ training:
     experiment_name: flight-delay/nodrift-retraining
     threads: 1
     batch_size: 10000
-    memory_reserve_mb: 2048
-    container_memory_mb: 6144
-    host_reserve_mb: 2048
+    memory_reserve_mb: 256
+    container_memory_mb: 1536
+    host_reserve_mb: 512
     serving_sklearn_version: 1.6.1
     sampling_boundaries:
     - '2022-08-08'

@@ -426,9 +426,12 @@ The workflow requires runner labels self-hosted, linux, vm1, Git LFS, Docker,
 Compose for VM2 deployment, and Python 3 for reading the result. It checks out
 LFS objects, mounts raw data read-only, writes processed data and output to a
 run-specific directory and runs as the runner UID. Configuration sets one CPU
-thread, a 6144 MiB container limit and 2048 MiB host reserve. The job refuses to
-train if available host memory cannot meet that envelope. These are initial
-operational limits, subject to VM1 inspection and a measured pilot.
+thread, a 1536 MiB container limit, a 512 MiB host reserve and a 256 MiB
+in-process reserve. The job refuses to train if available host memory cannot
+meet that envelope. VM1 has 4.9 GiB of RAM and 2 CPUs, and the MLflow
+container alone uses about 1.9 GiB, which leaves about 2.3 GiB available. The
+limits are sized for the smoke profile. The full profile needs a measured peak
+before its limit is raised, and it may not fit on VM1 alongside MLflow.
 
 Stage reports measure elapsed seconds and sampled Python-process peak RSS.
 The whole-run measure includes preparation, fitting and evaluation. It does not

@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import psutil
 import pyarrow.dataset as pads
-import pyarrow.parquet as pq
 from joblib import cpu_count
 
 from src.data.preprocessor import (
@@ -71,38 +70,6 @@ def history_pairs(settings):
             f"Historical signals missing from selection catalogue: {missing}"
         )
     return pairs
-
-
-def stage_train(archive, period, output, batch_size=50000):
-    """Recreate only the published training partition using the LAIA split code."""
-    from src.data.temporal_split import assign_batch
-
-    output = Path(output)
-    if output.exists():
-        return output
-    months = pd.period_range(
-        pd.Timestamp(period["start"]),
-        pd.Timestamp(period["end"]) - pd.Timedelta(days=1),
-        freq="M",
-    )
-    inputs = [
-        Path(archive) / f"flights_{month.strftime('%Y_%m')}.parquet" for month in months
-    ]
-    settings = {"date_column": "FL_DATE", "train": period}
-
-    def write(path):
-        with pq.ParquetWriter(
-            path, pq.ParquetFile(inputs[0]).schema_arrow, compression="zstd"
-        ) as writer:
-            for month in inputs:
-                for batch in pq.ParquetFile(month).iter_batches(batch_size=batch_size):
-                    writer.write_table(
-                        assign_batch(batch, settings, names=("train",))["train"]
-                    )
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    artifacts._atomic(output, write)
-    return output
 
 
 def _period_rows(dataset, start, end, columns=None):

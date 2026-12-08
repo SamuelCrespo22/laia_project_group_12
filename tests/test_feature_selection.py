@@ -2,7 +2,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 import yaml
 
 from src.data.preprocessor import TARGET_COLUMN
@@ -15,12 +14,12 @@ from src.features.flightsense import (
 )
 from src.features.global_history import GLOBAL_HISTORY, global_arrival_history
 from src.features.history import SIGNALS
-from src.features.selection_dataset import history_pairs, stage_train
+from src.features.selection_dataset import history_pairs
 from src.models import coreset
 from src.models.coreset import FoldData
-from src.models.experimental import selection as feature_selection
+from src.models.evaluation import evaluate_precomputed
 from src.models.experimental.rankings import train_rankings
-from src.models.experimental.selection import fit_and_evaluate
+from src.models.factory import fit_precomputed
 
 
 def test_tail_assignment_and_delays_require_point_in_time_evidence():
@@ -163,27 +162,17 @@ def test_parquet_fold_trains_on_all_rows_and_evaluates_validation(
             np.concatenate([batch[part] for batch in before]),
             np.concatenate([batch[part] for batch in after]),
         )
-    result = fit_and_evaluate(
-        fold, columns, {"num_boost_round": 3, "max_depth": 2}, "cpu", 42, 1
+    model, _ = fit_precomputed(
+        fold,
+        columns,
+        {"xgb": {"n_estimators": 3, "max_depth": 2}},
+        {"seed": 42, "device": "cpu"},
+        1,
     )
-    assert result["train_rows"] == 72
-    assert result["metrics"]["support"] == 36
-    assert result["metrics"]["macro_roc_auc_ovr"] == 1.0
-    assert result["metrics"]["macro_average_precision"] == 1.0
-
-
-def test_stage_uses_only_months_in_existing_train_period(tmp_path):
-    raw = tmp_path / "raw"
-    raw.mkdir()
-    rows = pd.DataFrame({"FL_DATE": pd.to_datetime(["2023-01-01", "2023-01-31"])})
-    rows.to_parquet(raw / "flights_2023_01.parquet", index=False)
-    (raw / "flights_2023_02.parquet").write_text("holdout must not open")
-    train = stage_train(
-        raw,
-        {"start": "2023-01-01", "end": "2023-02-01"},
-        tmp_path / "processed/train.parquet",
-    )
-    assert pq.ParquetFile(train).metadata.num_rows == 2
+    metrics, _ = evaluate_precomputed(model, fold, columns, "cpu")
+    assert fold.train_rows == 72
+    assert metrics["support"] == 36
+    assert metrics["macro_roc_auc_ovr"] == 1.0
 
 
 def test_explicit_catalog_covers_signals_without_cartesian_expansion():
@@ -195,25 +184,6 @@ def test_explicit_catalog_covers_signals_without_cartesian_expansion():
     assert ("AV", "aircraft_consecutive_delays") in pairs
     assert ("R_reverse", "arrival_delay") in pairs
     assert ("S", "aircraft_consecutive_delays") not in pairs
-
-
-def test_pilot_runs_only_two_baselines_and_resumes(tmp_path, monkeypatch):
-    calls = []
-    catalog = {"original": ["DISTANCE"], "engineered": {}}
-
-    def fit(fold, columns, settings, device, seed, threads):
-        calls.append(columns)
-        assert settings["num_boost_round"] == 300
-        return {"metrics": {"macro_f1": 0.5}}
-
-    monkeypatch.setattr(feature_selection, "fit_and_evaluate", fit)
-    settings = {"xgboost": {"num_boost_round": 300}}
-    args = (None, catalog, tmp_path, settings, "cpu", 42, 1)
-    result = feature_selection.compare_fold(*args, pilot=True)
-    assert list(result) == ["original", "original_flightsense_v2"]
-    assert len(calls[1]) - len(calls[0]) == 11
-    assert feature_selection.compare_fold(*args, pilot=True) == result
-    assert len(calls) == 2
 
 
 def test_global_windows_include_only_arrivals_available_before_prediction():
@@ -253,122 +223,3 @@ def test_global_windows_include_only_arrivals_available_before_prediction():
     pd.testing.assert_frame_equal(
         actual, global_arrival_history(cutoffs, arrivals.iloc[:-2], start)
     )
-
-
-def test_global_pilot_uses_original_plus_all_article_and_network_features(
-    tmp_path, monkeypatch
-):
-    from src.features.flightsense import V2
-
-    def fit(fold, columns, settings, device, seed, threads):
-        assert columns == ["DISTANCE", *V2, *GLOBAL_HISTORY]
-        return {"features": columns, "metrics": {"macro_f1": 0.5}}
-
-    monkeypatch.setattr(feature_selection, "fit_and_evaluate", fit)
-    catalog = {
-        "original": ["DISTANCE"],
-        "engineered": {},
-        "global_history": list(GLOBAL_HISTORY),
-    }
-    result = feature_selection.compare_fold(
-        None, catalog, tmp_path, {"xgboost": {}}, "cpu", 42, 1, pilot=True
-    )
-    assert list(result) == ["original_flightsense_v2_global"]
-
-
-def test_adaptive_steps_stop_and_reuse_identical_subsets(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    candidates = [f"candidate_{i}" for i in range(501)]
-    catalog = {"original": ["DISTANCE"], "engineered": dict.fromkeys(candidates)}
-    ranking = [{"feature": name, "score": 0} for name in candidates]
-    feature_selection.artifacts.write_json(
-        tmp_path / "fisher_screen.json",
-        {"fisher": ranking},
-    )
-    feature_selection.artifacts.write_json(
-        tmp_path / "rankings.json",
-        {method: ranking[:500] for method in ("fisher", "relieff", "total_gain")},
-    )
-    sizes = []
-
-    def fit(fold, columns, settings, device, seed, threads):
-        sizes.append(len(columns))
-        return {
-            "features": columns,
-            "metrics": {"macro_f1": 0.7 if len(columns) == 50 else 0.6},
-        }
-
-    monkeypatch.setattr(feature_selection, "fit_and_evaluate", fit)
-
-    def load(names, *, training_only):
-        assert training_only and names == candidates[:500]
-        return {"matrix_bytes": 0}
-
-    fold = SimpleNamespace(load_into_ram=load)
-    args = (fold, catalog, tmp_path, {"xgboost": {}}, "cpu", 42, 1)
-    result = feature_selection.compare_fold(*args, pilot=True, adaptive=True)
-    assert sizes == [500, 50, 100, 150]
-    assert "fisher_top_200" not in result
-    assert result["relieff_top_50"]["reused_from"] == "fisher_top_50"
-    assert feature_selection.compare_fold(*args, pilot=True, adaptive=True) == result
-    assert len(sizes) == 4
-
-
-def test_prepared_bundle_runs_without_raw_data(tmp_path, monkeypatch):
-    config = Path(__file__).resolve().parents[1] / "configs"
-    train, airports = tmp_path / "train.parquet", tmp_path / "airports.dat"
-    train.write_bytes(b"train")
-    airports.write_bytes(b"airports")
-    days = pd.date_range("2022-01-01", periods=2)
-    monkeypatch.setattr(feature_selection, "eligible_training_days", lambda *a: days)
-    monkeypatch.setattr(
-        feature_selection,
-        "temporal_blocks",
-        lambda *a, **kw: [((days[0], days[0]), (days[1], days[1]))],
-    )
-
-    def prepare(
-        train_path, selected, period, preprocessing, settings, output, *args, **kwargs
-    ):
-        output.mkdir()
-        paths = {day: output / f"{day.date()}.parquet" for day in selected}
-        for path in paths.values():
-            path.write_bytes(b"encoded")
-        catalog = {"original": ["DISTANCE"]}
-        feature_selection.artifacts.write_json(output / "catalog.json", catalog)
-        return paths, catalog
-
-    monkeypatch.setattr(feature_selection, "prepare_days", prepare)
-    common = (config / "config.yaml", config / "feature_selection.yaml")
-    bundle = tmp_path / "bundle"
-    assert feature_selection.run(
-        *common, bundle, airports, "cpu", train, adaptive=True, prepare_only=True
-    )["complete"]
-    train.unlink()
-    airports.unlink()
-
-    def no_preparation(*args, **kwargs):
-        raise AssertionError(
-            "Prepared mode must not read or regenerate the raw features"
-        )
-
-    monkeypatch.setattr(feature_selection, "prepare_days", no_preparation)
-    monkeypatch.setattr(feature_selection, "eligible_training_days", no_preparation)
-    from types import SimpleNamespace
-
-    monkeypatch.setattr(
-        feature_selection, "FoldData", lambda *a: SimpleNamespace(weights=np.ones(3))
-    )
-    metrics = {"features": ["DISTANCE"], "metrics": {"macro_f1": 0.5}}
-    monkeypatch.setattr(
-        feature_selection,
-        "compare_fold",
-        lambda *a, **kw: {
-            f"{method}_top_1": metrics for method in ("fisher", "relieff", "total_gain")
-        },
-    )
-    result = feature_selection.run(
-        *common, tmp_path / "results", None, "cpu", None, adaptive=True, prepared=bundle
-    )
-    assert result["selected_features"] == ["DISTANCE"]

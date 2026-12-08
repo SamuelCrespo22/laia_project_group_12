@@ -1335,13 +1335,15 @@ def test_original_colab_algorithms_preserved():
     if not base.exists() or not overlay.exists():
         pytest.skip("Original Colab archives are local audit evidence")
     with zipfile.ZipFile(base) as archive:
-        name = "src/models/leverage_sampling.py"
-        assert ast.dump(
-            ast.parse(archive.read(name)), include_attributes=False
-        ) == ast.dump(
-            ast.parse(Path(name).read_text()),
-            include_attributes=False,
-        )
+        # The original module now lives, function by function, in coreset.py.
+        original = ast.parse(archive.read("src/models/leverage_sampling.py"))
+        for node in original.body:
+            if isinstance(node, ast.FunctionDef):
+                assert normalized_function(
+                    ast.unparse(node), node.name
+                ) == normalized_function(
+                    Path("src/models/coreset.py").read_text(), node.name
+                )
         for function in ("ranked", "train_rankings"):
             assert normalized_function(
                 archive.read("src/models/feature_rankings.py"), function
@@ -1384,7 +1386,7 @@ def test_incremental_supplement_matches_original_colab(tmp_path):
 
     from src.features.flightsense import RATE_KEYS
     from src.features.selection_dataset import RATES_INPUT
-    from src.models import artifacts, coreset, leverage_sampling
+    from src.models import artifacts, coreset
 
     historical = yaml.safe_load(Path("configs/config.yaml").read_text())["mlflow"][
         "historical_import"
@@ -1410,9 +1412,9 @@ def test_incremental_supplement_matches_original_colab(tmp_path):
         "RATES_INPUT": RATES_INPUT,
         "artifacts": artifacts,
         "FoldData": coreset.FoldData,
-        "class_quotas": leverage_sampling.class_quotas,
-        "leverage_bases": leverage_sampling.leverage_bases,
-        "sampled_positions": leverage_sampling.sampled_positions,
+        "class_quotas": coreset.class_quotas,
+        "leverage_bases": coreset.leverage_bases,
+        "sampled_positions": coreset.sampled_positions,
         "TOP25": "synthetic",
         "read_json": lambda path: {"features": names},
     }

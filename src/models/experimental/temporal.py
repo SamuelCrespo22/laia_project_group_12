@@ -35,13 +35,12 @@ from src.features.selection_dataset import (
 )
 from src.models import artifacts
 from src.models.artifacts import configuration, key, read_json, resume_json
-from src.models.coreset import FoldData
+from src.models.coreset import FoldData, class_quotas, leverage_bases, sampled_positions
 from src.models.dataset import eligible_training_days as eligible_training_days
 from src.models.evaluation import EvaluationAccumulator
 from src.models.experimental.rankings import ranked, train_rankings
 from src.models.experiments import temporal_blocks
 from src.models.factory import build_pipeline
-from src.models.leverage_sampling import class_quotas, leverage_bases, sampled_positions
 from src.models.resources import measure
 from src.models.transformers import validate_scheduled_features
 
@@ -1036,97 +1035,6 @@ class TemporalExperiment:
                     if reports
                     else None
                 ),
-            },
-        )
-
-    def deployment(self):
-        directory = self.output / "deployment"
-        directory.mkdir(exist_ok=True)
-        finalists = {}
-        for i in range(len(self.plan["folds"])):
-            winner = read_json(
-                self.output
-                / "exactness"
-                / f"fold-{i}"
-                / "09-refinement"
-                / "winner.json"
-            )["winner"]
-            finalists[key(winner["candidate"])] = winner["candidate"]
-        folds = self.plan["folds"]
-        candidates = [
-            c
-            for c in finalists.values()
-            if all(
-                (
-                    training_window(fold["TrS"], c["months"]) is not None
-                    for fold in folds
-                )
-            )
-        ][: self.cfg["deployment_limit"]]
-        if not candidates:
-            raise ValueError("No finalist is available in all development folds")
-        by_fold = self.cfg["parallel_axis"] == "folds"
-        budget = sum(self.rows.values()) * max(self.cfg["coreset_sizes"])
-        workers, threads = worker_limits(
-            self.cfg,
-            budget,
-            len(self.groups["all"]),
-            len(folds) if by_fold else len(candidates),
-        )
-
-        def evaluate(candidate, index):
-            fold = folds[index]
-            return self.score(
-                candidate,
-                fold["TrS"],
-                fold["V"],
-                directory / f"fold-{index}",
-                threads,
-                incremental_start=self.incremental_start(index),
-            )["metrics"]["macro_f1"]
-
-        def compare(candidate):
-            scores = parallel(
-                list(range(len(folds))),
-                lambda i: evaluate(candidate, i),
-                workers if by_fold else 1,
-                threads,
-            )
-            return {
-                "candidate": candidate,
-                "development_macro_f1": float(np.mean(scores)),
-            }
-
-        rows = (
-            [compare(c) for c in candidates]
-            if by_fold
-            else parallel(candidates, compare, workers, threads)
-        )
-        winner = max(rows, key=lambda row: row["development_macro_f1"])
-        _, threads = worker_limits(self.cfg, budget, len(self.groups["all"]), 1)
-        dates = self.plan["days"]
-        span = training_window(
-            [dates[0], dates[-1]],
-            winner["candidate"]["months"],
-            self.incremental_start(len(folds) - 1),
-        )
-        boundary = (pd.Timestamp(dates[-1]) + pd.Timedelta(days=1)).date().isoformat()
-        result = self.score(
-            winner["candidate"],
-            span,
-            [boundary, boundary],
-            directory,
-            threads,
-            refit=True,
-            export=True,
-        )
-        artifacts.write_json(
-            directory / "summary.json",
-            {
-                "selection": winner,
-                "candidates": rows,
-                "refit": result,
-                "estimate": "development_only",
             },
         )
 

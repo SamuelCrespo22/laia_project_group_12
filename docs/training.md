@@ -470,7 +470,7 @@ LAIA_Final_Refit.ipynb remain available. The original ZIP snapshots remain intac
 
 Shared code lives in the existing modules: dataset for raw/calendar reads,
 replay and selection_dataset for feature generation, coreset for
-FoldData and incremental supplements, leverage_sampling for quotas and leverage
+FoldData, incremental supplements, class quotas and leverage
 races, factory.fit_precomputed for estimator fitting, and evaluation for metrics.
 The operational profile uses frozen columns and one final fit. Experimental
 modules keep their original rankings, candidate search and temporal evaluation.
@@ -493,14 +493,15 @@ each mode only when that mode runs:
 
 | Package | Contents | Used by |
 | --- | --- | --- |
-| `src/models` | dataset, coreset, leverage_sampling, factory, transformers, evaluation, artifacts, tracking, resources | every mode |
+| `src/models` | dataset, coreset, factory, transformers, evaluation, artifacts, tracking, resources | every mode |
 | `src/models` | experiments (temporal CV), search (ablations and staged A/B/C search) | baseline, ablations, sequential |
-| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, joint_search (Optuna), selection, refit | experimental only |
+| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, joint_search (Optuna), refit | experimental only |
 
 Fixed retraining never imports `src.models.experimental`; a test enforces it.
 No experimental algorithm was replaced. Tests compare the moved functions with
 the original Colab archives. One-off Colab studies (Top 25 CVTT comparisons,
-CoreTab coresets) and the completed Colab-to-MLflow import were removed on
+CoreTab coresets), the superseded feature-selection pilot and the completed
+Colab-to-MLflow import were removed on
 8 December 2026. They remain in git history before commit `b193ade`.
 
 Deployment and audit utilities are named by responsibility: sync_model_bundle,

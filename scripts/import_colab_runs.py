@@ -1,4 +1,4 @@
-"""Import the existing No-Drift study and refits without running training."""
+"""Import the existing feature pipeline study and refits without running training."""
 
 import argparse
 import hashlib
@@ -14,15 +14,14 @@ from pathlib import Path
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
-import joblib
 import mlflow
-import numpy as np
-import pandas as pd
+import yaml
 from mlflow import MlflowClient
 from mlflow.entities import Metric, Param
 from mlflow.exceptions import MlflowException
-from mlflow.models import ModelSignature
-from mlflow.types import ColSpec, Schema
+
+from src.models.tracking import FrozenFeatureModel
+from src.models.tracking import feature_signature as signature
 
 CLASSES = ("on_time", "moderate_delay", "severe_delay")
 SHARED = (
@@ -46,8 +45,11 @@ STUDY_FILES = (
     "fold-2-total-gain.json",
     "fold-2-recovered.json",
 )
-MODEL_NAME = "laia-delay-severity"
-BASELINE = "baseline-no-drift"
+IMPORT_SETTINGS = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "configs/config.yaml").read_text()
+)["mlflow"]["historical_import"]
+MODEL_NAME = IMPORT_SETTINGS["model_name"]
+BASELINE = IMPORT_SETTINGS["baseline_alias"]
 
 
 def read_json(path):
@@ -126,7 +128,9 @@ def experiment(client, name):
 
 def run_for(client, experiment_id, key, name, tags=None, start=None):
     matches = client.search_runs(
-        [experiment_id], f"tags.nodrift_import_key = '{key}'", max_results=2
+        [experiment_id],
+        f"tags.{IMPORT_SETTINGS['import_key_tag']} = '{key}'",
+        max_results=2,
     )
     if len(matches) > 1:
         raise ValueError(f"Duplicate runs for {key}")
@@ -136,7 +140,7 @@ def run_for(client, experiment_id, key, name, tags=None, start=None):
         experiment_id,
         run_name=name,
         start_time=start,
-        tags={"nodrift_import_key": key, **(tags or {})},
+        tags={IMPORT_SETTINGS["import_key_tag"]: key, **(tags or {})},
     )
 
 
@@ -165,11 +169,11 @@ def log_values(client, run, params, metrics, timestamp):
 
 def complete(client, run, end=None):
     client.set_terminated(run.info.run_id, end_time=end)
-    client.set_tag(run.info.run_id, "nodrift_import_complete", "true")
+    client.set_tag(run.info.run_id, IMPORT_SETTINGS["import_complete_tag"], "true")
 
 
 def import_study(client, root, study, trials, timezone):
-    experiment_id = experiment(client, "laia/nodrift/optuna-joint")
+    experiment_id = experiment(client, IMPORT_SETTINGS["study_experiment"])
     key = hashlib.sha256(study["study_name"].encode()).hexdigest()
     parent = run_for(client, experiment_id, key, study["study_name"])
     parent_id = parent.info.run_id
@@ -199,7 +203,7 @@ def import_study(client, root, study, trials, timezone):
         )
         run_id = run.info.run_id
         trial_ids[number] = run_id
-        if run.data.tags.get("nodrift_import_complete") == "true" and (
+        if run.data.tags.get(IMPORT_SETTINGS["import_complete_tag"]) == "true" and (
             run.data.tags.get("optuna.state") == trial["state"]
         ):
             continue
@@ -293,45 +297,6 @@ def make_package(root, base, overlay, refit, destination, freeze_at, requirement
     return manifest
 
 
-class FrozenNodrift(mlflow.pyfunc.PythonModel):
-    """Score only the model's already-computed, named feature matrix."""
-
-    def load_context(self, context):
-        bundle = Path(context.artifacts["bundle"])
-        self.manifest = json.loads(
-            (bundle / "manifest.json").read_text(encoding="utf-8")
-        )
-        with (bundle / "model.joblib").open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
-        if digest != self.manifest["files"]["model.joblib"]:
-            raise ValueError("Frozen model digest does not match manifest")
-        self.estimator = joblib.load(bundle / "model.joblib")
-        self.estimator.named_steps["model"].set_params(device="cpu")
-
-    def predict(self, context, model_input, params=None):
-        features = self.manifest["features"]
-        matrix = np.ascontiguousarray(
-            model_input.loc[:, features].to_numpy(dtype=np.float32)
-        )
-        probabilities = self.estimator.predict_proba(matrix)
-        classes = np.asarray(self.manifest["class_order"])
-        output = pd.DataFrame(probabilities, columns=[f"p_{name}" for name in classes])
-        output.insert(0, "prediction", classes[probabilities.argmax(axis=1)])
-        return output
-
-
-def signature(features):
-    return ModelSignature(
-        Schema([ColSpec("float", name) for name in features]),
-        Schema(
-            [
-                ColSpec("string", "prediction"),
-                *[ColSpec("float", f"p_{name}") for name in CLASSES],
-            ]
-        ),
-    )
-
-
 def register_baseline(client, run_id, digest):
     try:
         registered = client.get_registered_model(MODEL_NAME)
@@ -357,7 +322,7 @@ def register_baseline(client, run_id, digest):
             MODEL_NAME,
             client.get_run(run_id).info.artifact_uri.rstrip("/") + "/model",
             run_id,
-            tags={"bundle_sha256": digest, "training_strategy": "no_drift"},
+            tags={"bundle_sha256": digest, "training_strategy": "fixed"},
         )
     )
     if current is None:
@@ -367,7 +332,7 @@ def register_baseline(client, run_id, digest):
 
 def import_refits(client, root, base, overlay, trial_id, requirements):
     summary = read_json(root / "summary.json")
-    experiment_id = experiment(client, "laia/nodrift/final-refit")
+    experiment_id = experiment(client, IMPORT_SETTINGS["refit_experiment"])
     refit_key = sha256(root / "summary.json")
     tags = {"selection_run_id": trial_id, "selection_trial": str(summary["trial"])}
     parent = run_for(client, experiment_id, refit_key, "final-refit", tags)
@@ -399,7 +364,7 @@ def import_refits(client, root, base, overlay, trial_id, requirements):
                 root, base, overlay, name, bundle, cutoff, requirements
             )
             digest = sha256(bundle / "manifest.json")
-            if run.data.tags.get("nodrift_import_complete") == "true":
+            if run.data.tags.get(IMPORT_SETTINGS["import_complete_tag"]) == "true":
                 if run.data.tags.get("bundle_sha256") != digest:
                     raise ValueError(f"Previously imported bundle differs: {name}")
             else:
@@ -418,7 +383,7 @@ def import_refits(client, root, base, overlay, trial_id, requirements):
                 model = scratch / "model"
                 mlflow.pyfunc.save_model(
                     str(model),
-                    python_model=FrozenNodrift(),
+                    python_model=FrozenFeatureModel(),
                     artifacts={"bundle": str(bundle)},
                     signature=signature(manifest["features"]),
                     pip_requirements=str(requirements),
@@ -439,7 +404,7 @@ def main(argv=None):
     parser.add_argument(
         "--base",
         type=Path,
-        default=Path("data/interim/laia-nodrift-incremental-colab.zip"),
+        default=Path(IMPORT_SETTINGS["base_archive"]),
     )
     parser.add_argument(
         "--overlay", type=Path, default=Path("data/interim/laia-final-refit.zip")
@@ -447,7 +412,7 @@ def main(argv=None):
     parser.add_argument(
         "--requirements",
         type=Path,
-        default=Path("configs/nodrift-mlflow-requirements.txt"),
+        default=Path("configs/model-import-requirements.txt"),
     )
     parser.add_argument("--tracking-uri", default=mlflow.get_tracking_uri())
     parser.add_argument(

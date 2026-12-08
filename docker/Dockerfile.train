@@ -19,7 +19,9 @@ RUN pip install --no-cache-dir \
 
 # Copy project source code and configuration
 COPY src/ /app/src/
+COPY scripts/ /app/scripts/
 COPY configs/ /app/configs/
+COPY data/reference/airports.dat /app/data/reference/airports.dat
 
 # Create directories for data, models and reports
 RUN mkdir -p /app/data /app/models /app/reports
@@ -34,4 +36,4 @@ USER trainer
 ENV MLFLOW_TRACKING_URI=http://mlflow:5000
 
 # Training entrypoint
-CMD ["python", "-m", "src.models.train"]
+CMD ["python", "-m", "src.models.train", "--config", "configs/config.yaml", "--mode", "fixed"]

@@ -1,0 +1,19 @@
+seed: 42
+device: cuda
+n_workers: 1
+parallel_axis: folds  # folds, candidates ou serial
+max_xgboost_threads: 4
+worker_ram_gib: 4
+inner_validation_fraction: 0.20
+batch_size: 20000
+coreset_sizes: [0.01, 0.02, 0.03, 0.05]
+top_k: [10, 25, 50, 100, 200]
+training_months: [3, 6, 12, null]
+half_lives: [null, 30, 90, 180]
+mi_rows: 20000
+optuna_trials: 15
+optuna_batch_size: 4
+combined_limit: 6
+deployment_limit: 6
+
+study_name: flight-delay-joint-search

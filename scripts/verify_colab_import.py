@@ -14,9 +14,10 @@ import pyarrow.parquet as pq
 from mlflow import MlflowClient
 from sklearn.exceptions import InconsistentVersionWarning
 
-from scripts.import_nodrift_mlflow import (
+from scripts.import_colab_runs import (
     BASELINE,
     CLASSES,
+    IMPORT_SETTINGS,
     MODEL_NAME,
     read_json,
     read_study,
@@ -28,7 +29,7 @@ from src.features.replay import FrozenTransform
 
 def verify_study(client, source):
     _, trials = read_study(source / "study.sqlite3")
-    experiment = client.get_experiment_by_name("laia/nodrift/optuna-joint")
+    experiment = client.get_experiment_by_name(IMPORT_SETTINGS["study_experiment"])
     runs = client.search_runs([experiment.experiment_id], max_results=1000)
     (parent,) = [run for run in runs if "optuna.trial_number" not in run.data.tags]
     with tempfile.TemporaryDirectory() as working:
@@ -45,7 +46,7 @@ def verify_study(client, source):
         run = by_number[trial["number"]]
         assert run.data.tags["optuna.state"] == trial["state"]
         assert run.data.tags["mlflow.parentRunId"] == parent.info.run_id
-        assert run.data.tags["nodrift_import_complete"] == "true"
+        assert run.data.tags[IMPORT_SETTINGS["import_complete_tag"]] == "true"
         if trial["values"]:
             assert (
                 run.data.metrics["validation_macro_f1_mean"]
@@ -118,7 +119,7 @@ def main(argv=None):
     mlflow.set_tracking_uri(args.tracking_uri)
     client = MlflowClient()
     trials = verify_study(client, args.source)
-    experiment = client.get_experiment_by_name("laia/nodrift/final-refit")
+    experiment = client.get_experiment_by_name(IMPORT_SETTINGS["refit_experiment"])
     runs = {
         run.data.tags["mlflow.runName"]: run
         for run in client.search_runs([experiment.experiment_id])

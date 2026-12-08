@@ -39,7 +39,8 @@ jobs:
             -w /repo \
             rhysd/actionlint:latest \
             -config-file .github/actionlint.yaml \
-            .github/workflows/cd.yml
+            .github/workflows/cd.yml \
+            .github/workflows/training.yml
 
       - name: Run flake8
         run: |

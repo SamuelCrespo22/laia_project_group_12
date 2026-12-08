@@ -8,13 +8,16 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
+import yaml
 from filelock import FileLock
 
 from scripts.ingest_bts import sha256
 from src.api.period import verify_bundle
 
 MODEL = "laia-delay-severity"
-ALIAS = "baseline-no-drift"
+ALIAS = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "configs/config.yaml").read_text()
+)["mlflow"]["historical_import"]["baseline_alias"]
 
 
 def synchronize(url, root, session, *, name=MODEL, version=None):

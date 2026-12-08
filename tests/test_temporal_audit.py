@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from scripts.evaluate_nodrift_months import month_end
+from scripts.evaluate_model_months import month_end
 from src.features.operations import operation_interval
 from src.features.selection_dataset import network_for_targets
 from src.features.temporal_audit import _known_predecessors

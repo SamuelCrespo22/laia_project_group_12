@@ -159,12 +159,64 @@ training:
       scaling: passthrough
       features: *numeric_features
 
+  experimental:
+    workspace: data/interim/experiments
+    settings_config: configs/experimental_optimization.yaml
+    airports_path: data/reference/airports.dat
+    prepared_dir: prepared
+    cache_dir: cache
+    remaining_cache_dir: cache
+    study_dir: study
+    final_dir: final
+    baseline_step: 0
+    folds:
+    - 0
+    - 1
+    - 2
+    ranking_folds:
+    - 1
+    - 2
+    trials: 100
+
+  fixed:
+    airports_path: data/reference/airports.dat
+    output_dir: models/runs
+    experiment_name: flight-delay/nodrift-retraining
+    threads: 1
+    batch_size: 10000
+    memory_reserve_mb: 2048
+    container_memory_mb: 6144
+    host_reserve_mb: 2048
+    serving_sklearn_version: 1.6.1
+    sampling_boundaries:
+    - '2022-08-08'
+    - '2022-11-25'
+    - '2023-02-15'
+    - '2023-07-01'
+    winner_config: configs/feature_selection.yaml
+
 mlflow:
   # MLFLOW_TRACKING_URI overrides this value.
   tracking_uri: "http://localhost:5000"
   # Base name; the training mode is appended (flight-delay/baseline).
   experiment_name: "flight-delay"
   registered_model_name: "flight-delay-severity"
+
+  historical_import:
+    baseline_alias: baseline-no-drift
+    model_name: laia-delay-severity
+    import_key_tag: nodrift_import_key
+    import_complete_tag: nodrift_import_complete
+    study_experiment: laia/nodrift/optuna-joint
+    refit_experiment: laia/nodrift/final-refit
+    base_archive: data/interim/laia-nodrift-incremental-colab.zip
+    overlay_archive: data/interim/laia-final-refit.zip
+    archive_sources:
+      temporal: src/models/nodrift.py
+      joint: src/models/nodrift_joint.py
+      refit: src/models/nodrift_final.py
+      progressive: src/models/nodrift_progressive.py
+    audit_root: data/interim/nodrift-mlflow/deployment-audit
 
 api:
   host: "0.0.0.0"
@@ -270,3 +322,42 @@ eda:
 
   distance_bin_edges: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000]
   elapsed_bin_edges: [0, 60, 120, 180, 240, 360, 480, 720, 1440]
+
+# Compatibility with already published model artifacts and VM configuration.
+compatibility:
+  script_modules:
+    scripts.audit_nodrift_temporal:
+      module: scripts.audit_feature_availability
+      symbols: {}
+    scripts.benchmark_nodrift_day_cache:
+      module: scripts.benchmark_prediction_cache
+      symbols: {}
+    scripts.check_nodrift_compose:
+      module: scripts.check_serving_compose
+      symbols: {}
+    scripts.evaluate_nodrift_months:
+      module: scripts.evaluate_model_months
+      symbols: {}
+    scripts.import_nodrift_mlflow:
+      module: scripts.import_colab_runs
+      symbols:
+        FrozenNodrift: FrozenFeatureModel
+    scripts.promote_nodrift_mlflow:
+      module: scripts.promote_imported_model
+      symbols: {}
+    scripts.sync_nodrift_bundle:
+      module: scripts.sync_model_bundle
+      symbols: {}
+    scripts.validate_nodrift_replay:
+      module: scripts.validate_feature_replay
+      symbols: {}
+    scripts.verify_nodrift_mlflow:
+      module: scripts.verify_colab_import
+      symbols: {}
+  environment:
+    PERIOD_CLASSIFY: NODRIFT_CLASSIFY
+    PERIOD_MODEL_ROOT: NODRIFT_MODEL_ROOT
+    BTS_ARCHIVE_DIR: NODRIFT_BTS_DIR
+    FEATURE_CACHE_DIR: NODRIFT_CACHE_DIR
+    FEATURE_CACHE_MEMORY_BYTES: NODRIFT_CACHE_MEMORY_BYTES
+    PERIOD_MAX_DAYS: NODRIFT_MAX_DAYS

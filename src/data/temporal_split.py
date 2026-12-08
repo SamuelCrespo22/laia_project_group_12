@@ -90,6 +90,8 @@ def temporal_split(df, split_config):
 
 def load_published_splits(
     manifest_path="data/processed/temporal_split_manifest.json",
+    *,
+    names=SPLIT_NAMES,
 ):
     """Resolve and validate the published temporal dataset paths."""
     manifest_file = Path(manifest_path).resolve()
@@ -102,7 +104,7 @@ def load_published_splits(
 
     paths = {}
 
-    for name in SPLIT_NAMES:
+    for name in names:
         try:
             stored_path = Path(manifest["splits"][name]["path"])
         except (KeyError, TypeError) as exc:

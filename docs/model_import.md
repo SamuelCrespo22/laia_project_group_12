@@ -1,7 +1,7 @@
-# Importação do No-Drift no MLflow
+# Importação do selected configuration no MLflow
 
 Executar a partir da raiz do repositório, num ambiente Python 3.11 com as
-dependências de `configs/nodrift-mlflow-requirements.txt`. A verificação das
+dependências de `configs/model-import-requirements.txt`. A verificação das
 features guardadas também usa `psutil` e `PyYAML` do projeto.
 O Joblib original foi serializado com scikit-learn 1.6.1.
 
@@ -29,9 +29,9 @@ integral de treino. Usar apenas Joblib e código de fonte confiável.
 
 ```sh
 docker compose -f docker/docker-compose.yml up -d mlflow
-python -m scripts.import_nodrift_mlflow --source data/interim/nodrift-mlflow --inventory-only
-python -m scripts.import_nodrift_mlflow --source data/interim/nodrift-mlflow --tracking-uri http://127.0.0.1:5000
-python -m scripts.verify_nodrift_mlflow --source data/interim/nodrift-mlflow --tracking-uri http://127.0.0.1:5000
+python -m scripts.import_colab_runs --source data/interim/nodrift-mlflow --inventory-only
+python -m scripts.import_colab_runs --source data/interim/nodrift-mlflow --tracking-uri http://127.0.0.1:5000
+python -m scripts.verify_colab_import --source data/interim/nodrift-mlflow --tracking-uri http://127.0.0.1:5000
 ```
 
 O SQLite do Optuna é lido em modo read-only. O importador guarda o snapshot

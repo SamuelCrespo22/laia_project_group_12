@@ -329,3 +329,185 @@ Subgroup summaries use groups with at least 100 flights; the full detail is in
 `flight-delay-severity` with the alias `staging`. It takes the alias `champion`
 only if its validation Macro F1 is strictly higher than the Dummy reference and
 the current champion, on the same validation file.
+
+
+## Issue #43 — fixed selected configuration retraining
+
+Install `docker/requirements-training.txt` in the local training environment.
+The official entrypoint is `python -m src.models.train --config configs/config.yaml --mode fixed`.
+Set `MLFLOW_TRACKING_URI=http://10.17.0.175:5000` when executing from another host.
+Training rejects a scikit-learn version different from the configured serving version.
+It rebuilds the published temporal splits, constructs a new incremental Leverage
+5% coreset, performs one CPU XGBoost fit and evaluates the official external
+validation. It performs no optimization, cross-validation fits or feature selection.
+Use `--no-tracking` for an isolated local execution. Use `--promotion disabled|dry-run|apply`
+(see below). Both local execution and the VM1 job use the same entrypoint.
+
+`the fixed_model section of configs/feature_selection.yaml` contains the ordered 217 selected columns, the
+winning hyperparameters, the original 25 sampling columns, feature catalogue,
+feature settings and historical window boundaries. The boundaries describe
+historical feature context only. They do not execute cross-validation.
+`data/reference/airports.dat` is the airport/timezone snapshot whose SHA-256 was
+recorded by the original Colab preparation. Every run verifies that snapshot.
+
+The original `mature`, `take_rows`, `supplement` and `fit` implementations are
+shared in `src.models.feature_selection and src.models.factory`; the experimental Colab callers import those
+functions as well. Leverage bases, class quotas, weighted sampling, FoldData,
+encoding, the feature generator and metric accumulator remain shared. Replay uses
+the same visible-predecessor and interval rules as the production API. Optional
+training metadata carries labels separately from the named feature matrix.
+
+### Sampling and reproducibility
+
+Official train is [2022-01-01, 2023-07-01), validation is
+[2023-07-01, 2023-10-01), and reserved test is [2023-10-01, 2024-01-01).
+The historic final fold's initial incremental block is [2022-08-08, 2022-11-25),
+followed by [2022-11-25, 2023-02-15) and [2023-02-15, 2023-07-01).
+Earlier train rows provide the observation history. The initial block uses a
+rounded 5% budget. Extensions retain previously selected rows and add the budget
+needed to reach floor(eligible cumulative rows / 20), with original class quotas.
+TrS and V labels mature before 2023-02-15; the final extension matures before
+2023-07-01. All sampling boundaries are configurable in configs/config.yaml.
+
+Every execution uses a new output directory. Sampling persists positions,
+source-file identities and seed. Reports record official split hashes, the frozen
+configuration hash, source provenance, feature semantics and resource measures.
+This reproduces the methodology with a new sample. It does not assert identity
+with the historical initial sample or byte-identical GPU-trained weights.
+
+### Registry and deployment
+
+The candidate is registered as flight-delay-severity with alias staging and a
+verified selected configuration bundle. Promotion re-evaluates the resolved compatible selected configuration
+champion over the same validation snapshot and exact eligible positional rows and
+labels. The candidate must strictly beat both Dummy and that champion in Macro-F1.
+A tie retains champion. An unsupported incumbent stays active and requires a
+compatible evaluator before promotion. The incumbent alias is checked again
+before promotion. Workflow training concurrency serializes training jobs; MLflow
+aliases do not offer compare-and-swap against external concurrent writers.
+
+A successful promotion enables the VM2 job, which calls the installed
+`deploy_model.sh` with its existing smoke test and rollback. Installing a model
+requires a VM2 serving image compatible with this bundle and its dependencies.
+No test contacts the VM1 Registry. Tests use a fake client, or a temporary local SQLite
+registry for the end-to-end smoke and dry-run path.
+
+### Promotion modes, smoke profile and MLflow evidence
+
+`--promotion` selects how the rule is used. `disabled` registers staging only.
+`dry-run` re-evaluates the champion on the candidate's exact validation population.
+It records candidate, Dummy and champion Macro-F1 in `promotion/comparison.json`,
+and it never writes the `champion` alias. `apply` moves `champion` when the rule
+passes. `--no-promote` remains an alias of `disabled`. The CLI default stays `apply`.
+The VM1 workflow defaults to `dry-run`. It refuses `apply` outside `main`. Its VM2
+job runs only after an applied promotion on `main`. A dry-run or disabled job
+compares the champion alias before and after training and fails if it changed.
+
+`--profile smoke --smoke-days N` runs the same entrypoint and code path. It keeps
+only the first N days of each incremental sampling block and of validation. A smoke
+run logs to `<experiment>/smoke`, registers under the `smoke-test` alias and cannot
+apply promotion. Smoke metrics are pipeline evidence, not model-quality evidence.
+
+Each fixed run logs the following:
+
+- Parameters: XGBoost hyperparameters, seed, threads, feature widths, sampling method and boundaries, selection trial, and train/eligible rows.
+- Metrics: validation Macro-F1, accuracy, balanced accuracy, log loss, per-class precision/recall/F1/support and Dummy Macro-F1.
+- Stage metrics: `stage.<splits|sampling|engineering|fitting|bundle|evaluation|registry>.seconds` and `.rss_peak_bytes`, plus `total.*`. `total.cgroup_peak_bytes` is included when the container exposes it.
+- Tags: train, validation, population and split-manifest hashes, frozen-config hash, `coreset_sha256` over the persisted sample positions, git commit and the champion alias at start.
+- Artifacts: confusion matrix, classification report, the ordered 217 and 25 feature lists, config.yaml and feature_selection.yaml, sample indices, the report and the pyfunc model containing the verified bundle.
+
+After aliasing, the run loads `models:/<name>@<alias>` from the Registry and
+predicts 500 encoded training rows. It requires predictions and probabilities
+equal to the local bundle and stores `registry/verification.json`.
+
+### VM1 resources and completion evidence
+
+The workflow requires runner labels self-hosted, linux, vm1, Git LFS, Docker,
+Compose for VM2 deployment, and Python 3 for reading the result. It checks out
+LFS objects, mounts raw data read-only, writes processed data and output to a
+run-specific directory and runs as the runner UID. Configuration sets one CPU
+thread, a 6144 MiB container limit and 2048 MiB host reserve. The job refuses to
+train if available host memory cannot meet that envelope. These are initial
+operational limits, subject to VM1 inspection and a measured pilot.
+
+Stage reports measure elapsed seconds and sampled Python-process peak RSS.
+The whole-run measure includes preparation, fitting and evaluation. It does not
+measure the Docker build or all cgroup memory. A VM1 acceptance execution must
+also record host/cgroup peak, image size, disk usage and MLflow health while the
+job runs. No full VM1 training measurement is available yet. The historical GPU
+fit measured 101.9 seconds and 4.19 GiB process RSS, which does not predict VM1
+CPU runtime. Runner registration, a full VM1 execution, PR review and hosted CI
+remain acceptance steps.
+
+
+## Experimental and operational pipelines
+
+Both pipelines enter through `python -m src.models.train --config configs/config.yaml`.
+Choose `--mode fixed` for the one-fit operational retraining. Choose
+`--mode experimental` for the original Colab sequence: preparation, baseline
+folds, progressive feature rankings, joint Optuna study and historical refits.
+An explicit subset can be resumed with `--stages prepare baseline ranking`,
+`--stages optimize`, or `--stages refit`. Stages must remain in that order.
+This mode does not update the production Registry. The VM1 workflow explicitly
+selects fixed and does not invoke experimental optimization.
+
+`training.experimental` defines the workspace and artifact paths. The original
+algorithms and settings remain in configs/experimental_optimization.yaml,
+configs/feature_selection.yaml and configs/sampling_features.json. The existing
+experimental entrypoints remain supported:
+
+| Stage | Shared implementation | Official stage |
+| --- | --- | --- |
+| Preparation and temporal baselines | models.experiments.prepare / TemporalExperiment | prepare / baseline |
+| Rankings and top-k evaluation | models.feature_rankings.run_rankings | ranking |
+| Joint feature-window and hyperparameter search | models.search.run_joint_search | optimize |
+| Historical refits | models.train.run_refit | refit |
+
+The joint study preserves its original two development folds and remaining-fold
+assessment, TPE sampler, seeded search, reference checks and SQLite persistence.
+Original notebooks LAIA_Progressive5.ipynb, LAIA_Optuna_Joint.ipynb and
+LAIA_Final_Refit.ipynb remain available. The original ZIP snapshots remain intact.
+
+Shared code lives in the existing modules: dataset for raw/calendar reads,
+replay and selection_dataset for feature generation, feature_selection for
+FoldData and incremental supplements, leverage_sampling for quotas and leverage
+races, factory.fit_precomputed for estimator fitting, and evaluation for metrics.
+The operational profile uses frozen columns and one final fit. Experimental
+modules keep their original rankings, candidate search and temporal evaluation.
+
+Install requirements.txt for the experimental entrypoints, including Optuna.
+The original default configuration uses CUDA and needs a compatible GPU and NVML.
+CPU execution requires setting device: cpu in the experimental settings.
+The CPU training image intentionally provides the operational profile dependencies.
+Existing prepared caches must pass their original source/data/seed fingerprints;
+a changed source fingerprint can require a fresh experimental workspace.
+Preserved code and synthetic regression tests do not establish numerical equality
+with the full historical GPU study. That requires the complete data/caches and
+an independently authorized experimental execution.
+
+
+## Code organization and compatibility
+
+The project has one public training entrypoint, src.models.train. The fixed
+profile and experimental profile reuse dataset, selection_dataset, replay,
+leverage_sampling, feature_rankings, factory, evaluation, artifacts and tracking.
+Temporal experiment orchestration lives in experiments; Optuna lives in search;
+final fitting and refitting live in train. Model-specific module filenames have
+been removed. No experimental algorithms were replaced by the operational profile.
+
+Model import and audit utilities are named by responsibility: import_colab_runs,
+verify_colab_import, promote_imported_model, sync_model_bundle,
+validate_feature_replay, audit_feature_availability and evaluate_model_months.
+Historical registry identifiers, source archive names and serialized Python
+module aliases are data in configs/config.yaml under mlflow.historical_import
+and compatibility. scripts.__init__ resolves legacy serialized class imports
+lazily. API environment aliases accept existing VM configuration and prefer the
+current PERIOD_*, BTS_ARCHIVE_DIR and FEATURE_CACHE_* names.
+
+The production Compose cache is feature-cache. Its physical volume defaults to
+the existing deployment volume and can be set with FEATURE_CACHE_VOLUME.
+New bundle installations use the bundles directory. Rollback restores the saved
+environment and the previous model pointer. Existing bundles are selected through
+PERIOD_MODEL_ROOT or the legacy environment alias recorded in configuration.
+New Optuna studies use study_name from configs/experimental_optimization.yaml.
+To resume a historical SQLite study, set that parameter to its recorded name.

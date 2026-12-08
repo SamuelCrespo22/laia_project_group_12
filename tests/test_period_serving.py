@@ -140,15 +140,15 @@ def write_bts_zip(path, year, month, target_arrival_delay=70):
 
 
 @pytest.mark.skipif(
-    not os.environ.get("NODRIFT_TEST_MODEL_ROOT"),
+    not os.environ.get("TEST_MODEL_ROOT"),
     reason="requires installed baseline and legacy artifact",
 )
 def test_period_endpoint_full_flow(tmp_path, monkeypatch):
-    root = Path(os.environ["NODRIFT_TEST_MODEL_ROOT"])
+    root = Path(os.environ["TEST_MODEL_ROOT"])
     monkeypatch.setenv("MODEL_PATH", str(root / "model.joblib"))
-    monkeypatch.setenv("NODRIFT_MODEL_ROOT", str(root / "nodrift"))
-    monkeypatch.setenv("NODRIFT_BTS_DIR", str(tmp_path / "raw"))
-    monkeypatch.setenv("NODRIFT_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("PERIOD_MODEL_ROOT", str(root / "bundles"))
+    monkeypatch.setenv("BTS_ARCHIVE_DIR", str(tmp_path / "raw"))
+    monkeypatch.setenv("FEATURE_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("TRAFFIC_DIR", str(tmp_path / "traffic"))
     calls = []
     august = "missing"
@@ -200,7 +200,7 @@ def test_period_endpoint_full_flow(tmp_path, monkeypatch):
         restored = client.post("/predict-period", json=one).json()
         assert restored["coverage"][0]["cache"] == "disk"
         assert restored["predictions"] == first["predictions"]
-    monkeypatch.setenv("NODRIFT_CLASSIFY", "1")
+    monkeypatch.setenv("PERIOD_CLASSIFY", "1")
     flight = {
         "FL_DATE": "2023-07-31",
         "ORIGIN": "JFK",

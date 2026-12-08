@@ -1,4 +1,4 @@
-# Auditoria da baseline No-Drift
+# Auditoria da baseline selected configuration
 
 ## Comparação temporal
 
@@ -43,17 +43,17 @@ na fase anterior. As saídas podem ficar sob data/interim/nodrift-mlflow,
 que é ignorado pelo Git.
 
 ```sh
-python -m scripts.audit_nodrift_temporal \
+python -m scripts.audit_feature_availability \
   --raw data/interim/nodrift-mlflow/bts-original.parquet \
   --bundle data/interim/nodrift-mlflow/registry-packages/tr_v \
   --output data/interim/nodrift-mlflow/temporal-audit
 
-python -m scripts.evaluate_nodrift_months \
+python -m scripts.evaluate_model_months \
   --bundle data/interim/nodrift-mlflow/registry-packages/tr_v_t \
   --output data/interim/nodrift-mlflow/monthly-evaluation \
   2023-07 2023-08 2023-09 2023-10 2023-11 2023-12
 
-python -m scripts.benchmark_nodrift_day_cache \
+python -m scripts.benchmark_prediction_cache \
   --bundle data/interim/nodrift-mlflow/registry-packages/tr_v_t \
   --day 2023-07-31 --output data/interim/nodrift-mlflow/cache-benchmark.json
 ```

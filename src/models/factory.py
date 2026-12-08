@@ -1,5 +1,6 @@
 """Build native pipelines from an estimator and preprocessing settings."""
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
@@ -258,6 +259,12 @@ def build_pipeline(estimator, config, preprocessing, seed=42):
     """
     options = config.get("features", {})
     mode = options.get("mode", "minimal_numeric")
+    if mode == "precomputed":
+        columns = ColumnTransformer(
+            [("selected", "passthrough", options["columns"])],
+            remainder="drop",
+        )
+        return Pipeline([("columns", columns), ("model", estimator)])
     if mode not in ("minimal_numeric", "modular"):
         raise ValueError(f"Feature mode unavailable (Issue #4?): {mode}")
     history_options = options.get("tsfresh", {})
@@ -313,3 +320,37 @@ def create_model(experiment, preprocessing, seed, threads, class_order):
     return build_pipeline(estimator, config, preprocessing, seed), tuple(
         sorted(class_order)
     )
+
+
+def fit_precomputed(fold, names, candidate, config, threads):
+    import xgboost as xgb
+
+    from src.data.preprocessor import CLASSES
+    from src.models.resources import measure
+
+    matrix, labels = fold.resident[True]
+    if names != fold.resident_names:
+        matrix = np.ascontiguousarray(
+            matrix[:, [fold.column_positions[n] for n in names]]
+        )
+    model = build_pipeline(
+        xgb.XGBClassifier(
+            **candidate["xgb"],
+            objective="multi:softprob",
+            num_class=len(CLASSES),
+            random_state=config["seed"],
+            device=config["device"],
+            n_jobs=threads,
+            tree_method="hist",
+        ),
+        {"features": {"mode": "precomputed", "columns": list(range(len(names)))}},
+        None,
+    )
+    with measure(config["device"]) as resources:
+        if candidate.get("class_weight") == "balanced":
+            counts = np.bincount(labels, minlength=len(CLASSES))
+            weights = (len(labels) / (len(CLASSES) * counts))[labels]
+            model.fit(matrix, labels, model__sample_weight=weights)
+        else:
+            model.fit(matrix, labels)
+    return model, resources

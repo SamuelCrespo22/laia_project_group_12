@@ -11,6 +11,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+import yaml
 
 SERIALIZERS = {"joblib": (joblib.dump, joblib.load)}
 
@@ -190,3 +191,129 @@ def training_diagnostics(pipeline, X):
         [(name, step) for name, step in pipeline.steps[:-1] if name != "sampling"]
     )
     return {"transformed_features": transforms.transform(X.iloc[:1]).shape[1]}
+
+
+def verify_bundle(bundle, digest):
+    from src.data.preprocessor import CLASSES
+
+    manifest_path = bundle / "manifest.json"
+    if file_identity(manifest_path)["sha256"] != digest:
+        raise ValueError("Bundle manifest digest differs")
+    manifest = json.loads(manifest_path.read_bytes())
+    for name, expected in manifest["files"].items():
+        path = (bundle / name).resolve()
+        if (
+            not path.is_relative_to(bundle.resolve())
+            or file_identity(path)["sha256"] != expected
+        ):
+            raise ValueError(f"Bundle artifact digest differs: {name}")
+    if (
+        manifest["refit"] != "tr_v_t"
+        or manifest["class_order"] != list(CLASSES)
+        or len(manifest["features"]) != 217
+        or len(set(manifest["features"])) != 217
+    ):
+        raise ValueError("Unexpected baseline package")
+    return manifest
+
+
+def build_feature_bundle(output, model_dir, frozen, plan, config_path, airports):
+    """Freeze the fitted state and source/configuration used by replay."""
+    import shutil
+    from importlib.metadata import version
+
+    import xgboost as xgb
+
+    from src.data.preprocessor import CLASSES
+    from src.features.temporal_audit import FEATURE_SEMANTICS
+
+    bundle = output / "bundle"
+    bundle.mkdir()
+    for name in (
+        "model.joblib",
+        "transform.json",
+        "airline_delay_rate.parquet",
+        "route_delay_rate.parquet",
+        "fit.json",
+    ):
+        shutil.copyfile(model_dir / name, bundle / name)
+    write_json(bundle / "frozen.json", frozen)
+    write_json(bundle / "feature_catalog.json", frozen["catalog"])
+    write_json(bundle / "prepared.json", plan)
+    source = bundle / "training_source"
+    (source / "configs").mkdir(parents=True)
+    shutil.copyfile(config_path, source / "configs/config.yaml")
+    airport_target = source / "data/interim/feature-selection-airports.dat"
+    airport_target.parent.mkdir(parents=True)
+    shutil.copyfile(airports, airport_target)
+    for path in Path("src").rglob("*.py"):
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+    packages = (
+        "mlflow",
+        "cloudpickle",
+        "joblib",
+        "numpy",
+        "pandas",
+        "psutil",
+        "pyarrow",
+        "PyYAML",
+        "scikit-learn",
+        "scipy",
+        "tsfresh",
+        "tzdata",
+        "xgboost-cpu",
+    )
+    requirements = [
+        f"{name}=={xgb.__version__ if name == 'xgboost-cpu' else version(name)}"
+        for name in packages
+    ]
+    (bundle / "model-requirements.txt").write_text(
+        "\n".join(requirements) + "\n", encoding="utf-8"
+    )
+    manifest = {
+        "format": 1,
+        "refit": "tr_v_t",
+        "selection_trial": frozen["trial"],
+        "features": frozen["features"],
+        "class_order": list(CLASSES),
+        "class_thresholds_minutes": [15, 60],
+        "rate_freeze_at": plan["period"]["end"] + "T00:00:00+00:00",
+        "feature_semantics": FEATURE_SEMANTICS,
+        "input_dtype": "float32",
+        "output": "class and raw predict_proba by class",
+        "training_versions_confirmed": {
+            "scikit-learn": version("scikit-learn"),
+            "xgboost": xgb.__version__,
+        },
+        "files": {
+            path.relative_to(bundle).as_posix(): file_identity(path)["sha256"]
+            for path in sorted(bundle.rglob("*"))
+            if path.is_file()
+        },
+    }
+    write_json(bundle / "manifest.json", manifest)
+    digest = file_identity(bundle / "manifest.json")["sha256"]
+    verify_bundle(bundle, digest)
+    return bundle, digest
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def resume_json(path, payload):
+    if path.exists() and read_json(path) != payload:
+        raise ValueError(
+            f"Inputs changed for {path.parent}. Use a new output directory."
+        )
+    write_json(path, payload)
+
+
+def key(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def configuration(path):
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))

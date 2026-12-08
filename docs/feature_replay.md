@@ -1,4 +1,4 @@
-# Validação do replay No-Drift
+# Validação do replay selected configuration
 
 O replay recebe um snapshot BTS com cobertura completa dos recortes solicitados.
 Os índices de alvo referem-se à ordem das linhas do dia de serviço nesse
@@ -23,7 +23,7 @@ como referência após reconstruir as features. Outras referências podem ser
 guardadas como `references/AAAA-MM-DD.parquet` na pasta da origem.
 
 ```sh
-python -m scripts.validate_nodrift_replay \
+python -m scripts.validate_feature_replay \
   --source data/interim/nodrift-mlflow \
   --raw data/interim/nodrift-mlflow/bts-original.parquet \
   --report data/interim/nodrift-mlflow/replay-reference-report.json

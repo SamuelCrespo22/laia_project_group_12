@@ -1,4 +1,4 @@
-"""Reconstruct the frozen No-Drift matrix from BTS records without labels."""
+"""Reconstruct the frozen feature pipeline matrix from BTS records without labels."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,13 @@ import numpy as np
 import pandas as pd
 import pyarrow.dataset as pads
 
-from src.data.preprocessor import assert_no_leakage_columns, load_config
+from src.data.preprocessor import (
+    CLASSES,
+    TARGET_COLUMN,
+    assert_no_leakage_columns,
+    label_delay_severity,
+    load_config,
+)
 from src.features.flightsense import RATE_KEYS, FoldDelayRates, airport_zones
 from src.features.selection_dataset import (
     NETWORK_COLUMNS,
@@ -129,7 +135,11 @@ class Replay:
         )
         self.future_block_end = future_block_end
         self.features = list(features)
-        self.selection = feature_closure(features, catalog)
+        # Original columns are already produced by build_features. Requesting
+        # calendar originals again from the generator duplicates MONTH/DAY_OF_WEEK.
+        self.selection = feature_closure(features, catalog) - set(
+            catalog.get("original", ())
+        )
         self.month = None
         self.network = None
         self.source_rows = 0
@@ -178,7 +188,15 @@ class Replay:
         self.source_bytes += int(rows.memory_usage(index=False, deep=True).sum())
         return rows
 
-    def day(self, day, *, select=None, aircraft_builder=None, interval_builder=None):
+    def day(
+        self,
+        day,
+        *,
+        select=None,
+        aircraft_builder=None,
+        interval_builder=None,
+        training_metadata=False,
+    ):
         """Return unencoded selected features and positional indices in the raw service day.
 
         A selector receives the raw service-day rows before any feature calculation.
@@ -247,4 +265,33 @@ class Replay:
         result = frame.loc[:, output].copy()
         result["OP_CARRIER_FL_NUM"] = targets.OP_CARRIER_FL_NUM.array
         result["CRS_DEP_TIME"] = targets.CRS_DEP_TIME.array
+        if training_metadata:
+            result["outcome_available"] = targets.outcome_available.array
+            result[TARGET_COLUMN] = pd.Categorical(
+                label_delay_severity(targets.ARR_DELAY, self.preprocessing),
+                categories=CLASSES,
+            ).codes
         return result, positions
+
+
+def labelled_day(replay, day, *, positions=None):
+    from src.data.preprocessor import filter_valid_flights
+    from src.features.temporal_audit import (
+        visible_aircraft_history,
+        visible_operation_interval,
+    )
+
+    def select(raw):
+        if positions is not None:
+            return positions
+        return filter_valid_flights(raw).index.to_numpy()
+
+    frame, selected = replay.day(
+        day,
+        select=select,
+        aircraft_builder=visible_aircraft_history,
+        interval_builder=visible_operation_interval,
+        training_metadata=True,
+    )
+    frame["raw_position"] = selected
+    return frame

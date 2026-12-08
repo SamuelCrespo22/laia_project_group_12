@@ -1,4 +1,4 @@
-"""Rebuild No-Drift from raw BTS Parquet and validate the frozen refits."""
+"""Rebuild feature pipeline from raw BTS Parquet and validate the frozen refits."""
 
 import argparse
 import hashlib

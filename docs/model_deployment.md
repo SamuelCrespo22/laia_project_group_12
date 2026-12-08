@@ -1,13 +1,13 @@
-# Deployment da baseline No-Drift
+# Deployment da baseline selected configuration
 
 ## Contrato de serving
 
-Para validar a via do leaderboard localmente, definir `NODRIFT_CLASSIFY=1`
-antes de recriar `api`, com `NODRIFT_MODEL_ROOT` já configurado. Por
+Para validar a via do leaderboard localmente, definir `PERIOD_CLASSIFY=1`
+antes de recriar `api`, com `PERIOD_MODEL_ROOT` já configurado. Por
 omissão `/classify` usa o Joblib legado. Com a opção ativa, `/health`
-identifica a versão No-Drift efetivamente usada por `/classify`.
+identifica a versão selected configuration efetivamente usada por `/classify`.
 
-A via No-Drift associa cada instância a uma linha BTS por data, operador,
+A via selected configuration associa cada instância a uma linha BTS por data, operador,
 origem, destino e hora de partida programada. Usa também o número de voo
 quando fornecido. Partilha a ingestão, a matriz diária e o relógio de
 previsão de `/predict-period`. Uma correspondência ausente ou ambígua,
@@ -69,9 +69,9 @@ outro diretório que o contenha. Com PowerShell na raiz do repositório:
 
 ```powershell
 docker compose -f docker/docker-compose.yml up -d mlflow
-python -m scripts.sync_nodrift_bundle --tracking-uri http://127.0.0.1:5000 --output models/nodrift
-$env:NODRIFT_MODEL_ROOT = '/app/models/nodrift'
-$env:NODRIFT_BTS_HOST_DIR = (Resolve-Path data/raw).Path
+python -m scripts.sync_model_bundle --tracking-uri http://127.0.0.1:5000 --output models/nodrift
+$env:PERIOD_MODEL_ROOT = '/app/models/bundles'
+$env:BTS_ARCHIVE_HOST_DIR = (Resolve-Path data/raw).Path
 docker compose -f docker/docker-compose.yml up -d --build api
 Invoke-RestMethod -Uri http://127.0.0.1:8000/predict-period -Method Post `
   -ContentType application/json `
@@ -84,15 +84,15 @@ O teste HTTP abaixo compara previsões simultâneas, cache quente, resposta
 de `/classify` e a recuperação da mesma matriz após reiniciar a API.
 
 ```powershell
-python -m scripts.check_nodrift_compose --output data/interim/compose-smoke.json
+python -m scripts.check_serving_compose --output data/interim/compose-smoke.json
 docker compose -f docker/docker-compose.yml restart api
-python -m scripts.check_nodrift_compose --restored-from data/interim/compose-smoke.json
+python -m scripts.check_serving_compose --restored-from data/interim/compose-smoke.json
 ```
 
 Para repetir os testes de recuperação e ingestão com uma fonte local de
-teste, executar `pytest tests/test_nodrift_serving.py tests/test_ingestion.py
-tests/test_nodrift_temporal_audit.py tests/test_nodrift_replay.py tests/test_api.py`
-no ambiente de desenvolvimento, com `NODRIFT_TEST_MODEL_ROOT` a apontar
+teste, executar `pytest tests/test_period_serving.py tests/test_ingestion.py
+tests/test_temporal_audit.py tests/test_feature_replay.py tests/test_api.py`
+no ambiente de desenvolvimento, com `TEST_MODEL_ROOT` a apontar
 para o diretório que contém `model.joblib` e `nodrift/current.json`.
 O teste de fluxo usa um ZIP de teste no ponto de download e executa o
 conversor BTS, o cache e as previsões com o pacote congelado.
@@ -130,9 +130,9 @@ um voo anterior exige a evidência operacional definida por essa regra.
 
 ```powershell
 $root = 'data/interim/nodrift-mlflow'
-python -m scripts.audit_nodrift_temporal --raw "$root/bts-original.parquet" --bundle "$root/registry-packages/tr_v" --output "$root/deployment-audit/T"
+python -m scripts.audit_feature_availability --raw "$root/bts-original.parquet" --bundle "$root/registry-packages/tr_v" --output "$root/deployment-audit/T"
 foreach ($month in '2023-07','2023-08','2023-09','2023-10','2023-11','2023-12') {
-  python -m scripts.audit_nodrift_temporal --raw data/raw --bundle "$root/registry-packages/tr_v_t" --month $month --monthly-root "$root/monthly-evaluation" --output "$root/deployment-audit/$month"
+  python -m scripts.audit_feature_availability --raw data/raw --bundle "$root/registry-packages/tr_v_t" --month $month --monthly-root "$root/monthly-evaluation" --output "$root/deployment-audit/$month"
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 ```
@@ -146,12 +146,12 @@ O caminho do cron e o alias `champion` são os mesmos.
 
 Para uma promoção futura no registo servido pelo cron, a versão do bundle
 deve ter a tag `bundle_sha256` e artefactos disponíveis no proxy MLflow.
-Antes de promover, definir `NODRIFT_SMOKE_REQUEST` no `.env` com o caminho
+Antes de promover, definir `MODEL_SMOKE_REQUEST` no `.env` com o caminho
 para um JSON de `/classify` com exatamente um voo BTS publicado e único.
-Confirmar escrita pelo UID 10001 no `NODRIFT_BTS_HOST_DIR` e acesso ao
+Confirmar escrita pelo UID 10001 no `BTS_ARCHIVE_HOST_DIR` e acesso ao
 arquivo e ao MLflow a partir dos containers. Preparar e aquecer as datas
 do ensaio antes de promover se o cálculo frio exceder o prazo. O instalador
-usa `NODRIFT_SMOKE_TIMEOUT` (30 s por omissão), confirma a versão no
+usa `MODEL_SMOKE_TIMEOUT` (30 s por omissão), confirma a versão no
 healthcheck e exige uma previsão sem fallback no log sandbox. Em caso de
 falha, repõe o `.env`, o Joblib e o ponteiro anterior do bundle.
 
@@ -167,12 +167,12 @@ tem de estar disponível pelo proxy de artefactos MLflow.
 ```sh
 export MLFLOW_TRACKING_URI='<URL real do MLflow acessível a partir da VM2>'
 export IMAGE_TAG='<tag da imagem de serving que contém esta revisão>'
-export NODRIFT_MODEL_HOST_DIR='<diretório absoluto para pacotes verificados>'
-export NODRIFT_BTS_HOST_DIR='<diretório absoluto e gravável do arquivo BTS>'
-python -m scripts.sync_nodrift_bundle --output "$NODRIFT_MODEL_HOST_DIR"
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml config --quiet
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml pull api
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml up -d --no-deps api
+export MODEL_BUNDLE_HOST_DIR='<diretório absoluto para pacotes verificados>'
+export BTS_ARCHIVE_HOST_DIR='<diretório absoluto e gravável do arquivo BTS>'
+python -m scripts.sync_model_bundle --output "$MODEL_BUNDLE_HOST_DIR"
+docker compose -f docker/compose.vm2.yml -f docker/compose.replay.yml config --quiet
+docker compose -f docker/compose.vm2.yml -f docker/compose.replay.yml pull api
+docker compose -f docker/compose.vm2.yml -f docker/compose.replay.yml up -d --no-deps api
 curl --fail-with-body http://127.0.0.1:8000/health
 curl --fail-with-body -H 'Content-Type: application/json' \
   --data '{"start_date":"2023-07-31","end_date":"2023-07-31","origin":"JFK","carrier":"AA"}' \

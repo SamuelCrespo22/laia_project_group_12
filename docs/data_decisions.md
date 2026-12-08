@@ -210,3 +210,36 @@ config).
 
 See [training decisions and validation](training.md) for the controlled baseline,
 temporal CV, experiment search, historical metrics and sklearn refactor.
+
+
+## Fixed selected configuration retraining — Issue #43
+
+Retraining preserves the published outer train, validation and test boundaries.
+The final Colab fold used the incremental August-November TrS sample, then V and
+T extensions. Earlier January-August rows remain available as observation
+history. This choice preserves the actual final-refit sampling procedure rather
+than replacing it with a new full-period sampling scheme. The same 25 columns
+and class-proportional Leverage quotas select a new deterministic 5% coreset;
+the ordered 217 Total Gain columns and XGBoost parameters are frozen in
+the fixed_model section of configs/feature_selection.yaml. The initial 5% budget is rounded as in the original
+sampler. Subsequent supplements use the original cumulative floor budget.
+
+Rows enter the sample only if their labels have matured before the corresponding
+cutoff. Training targets and label-release timestamps are metadata and never
+estimator inputs. Features are reconstructed using the same causal visibility
+rules as serving (nodrift-visible-v1), including released predecessor outcomes
+and operational intervals. Train-fitted category vocabularies and historical
+rate tables are frozen at the final train boundary for validation. Raw input
+history remains intact when selecting target rows, so coreset membership does
+not truncate the events used for historical features.
+
+The official July-September validation is used for model promotion and therefore
+is a model-selection dataset. October-December retains the documented final-test
+role. Candidate and champion are evaluated with the same eligibility selector,
+raw positional identities, labels and validation hash. New sampling positions,
+seeds and source hashes are retained. Historical sample identity remains unknown;
+a new retraining run does not claim to reconstruct the historical v4 weights.
+
+The airport snapshot is preserved in data/reference/airports.dat and checked
+against its original SHA-256. It is necessary to reconstruct the same local-to-UTC
+clocks independently of a Colab filesystem or an online lookup.

@@ -8,20 +8,27 @@ the Dummy reference and the current champion on validation Macro F1.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
+from tempfile import TemporaryDirectory
 from typing import Optional
 
+import joblib
 import mlflow
+import numpy as np
+import pandas as pd
 import requests
+from mlflow.exceptions import MlflowException
 from mlflow.models import ModelSignature
 from mlflow.tracking import MlflowClient
 from mlflow.types.schema import ColSpec, Schema
 
 from src.data.contract import SPECS
+from src.data.preprocessor import CLASSES
 from src.models import artifacts
 
 MODE_EXPERIMENTS = {
@@ -335,3 +342,320 @@ def log_training(tracking, config, output, report, snapshot, columns):
             }
         )
     return {"experiment": name, "run_id": parent.info.run_id, **registry}
+
+
+class FrozenFeatureModel(mlflow.pyfunc.PythonModel):
+    """Score only the model's already-computed, named feature matrix."""
+
+    def load_context(self, context):
+        bundle = Path(context.artifacts["bundle"])
+        self.manifest = json.loads(
+            (bundle / "manifest.json").read_text(encoding="utf-8")
+        )
+        with (bundle / "model.joblib").open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        if digest != self.manifest["files"]["model.joblib"]:
+            raise ValueError("Frozen model digest does not match manifest")
+        self.estimator = joblib.load(bundle / "model.joblib")
+        self.estimator.named_steps["model"].set_params(device="cpu")
+
+    def predict(self, context, model_input, params=None):
+        features = self.manifest["features"]
+        matrix = np.ascontiguousarray(
+            model_input.loc[:, features].to_numpy(dtype=np.float32)
+        )
+        probabilities = self.estimator.predict_proba(matrix)
+        classes = np.asarray(self.manifest["class_order"])
+        output = pd.DataFrame(probabilities, columns=[f"p_{name}" for name in classes])
+        output.insert(0, "prediction", classes[probabilities.argmax(axis=1)])
+        return output
+
+
+def feature_signature(features):
+    return ModelSignature(
+        Schema([ColSpec("float", name) for name in features]),
+        Schema(
+            [
+                ColSpec("string", "prediction"),
+                *[ColSpec("float", f"p_{name}") for name in CLASSES],
+            ]
+        ),
+    )
+
+
+PROMOTION_MODES = ("disabled", "dry-run", "apply")
+
+
+def _validation_metrics(validation):
+    metrics = {
+        f"val_{name}": validation[name]
+        for name in ("macro_f1", "accuracy", "balanced_accuracy", "log_loss")
+    }
+    metrics["val_support"] = validation["support"]
+    metrics["dummy_macro_f1"] = validation["dummy_macro_f1"]
+    for class_name, row in validation["per_class"].items():
+        for name in ("f1", "precision", "recall", "support"):
+            metrics[f"val_{name}_{class_name}"] = row[name]
+    return metrics
+
+
+def _stage_metrics(report):
+    """Elapsed seconds and peak RSS of every measured stage of the fixed run."""
+    metrics = {}
+    for stage in report.get("stages", {}):
+        for key, value in report["stages"][stage].items():
+            if value is not None:
+                metrics[f"stage.{stage}.{key}"] = value
+    for key, value in report["fit"].items():
+        if isinstance(value, (int, float)) and value is not None:
+            metrics[f"fit.{key}"] = value
+    return metrics
+
+
+def coreset_sha256(samples):
+    """One identifier over every persisted coreset position file, in path order."""
+    digest = hashlib.sha256()
+    for path in sorted(Path(samples).rglob("*.npy")):
+        digest.update(path.relative_to(samples).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def verify_registered_model(name, alias, bundle, rows):
+    """Load the version behind ``alias`` from the Registry and predict ``rows``.
+
+    The predictions must equal those of the local bundle estimator, so the
+    Registry copy is the model that was trained and evaluated.
+    """
+    loaded = mlflow.pyfunc.load_model(f"models:/{name}@{alias}")
+    remote = loaded.predict(rows)
+    local = FrozenFeatureModel()
+    local.load_context(type("Context", (), {"artifacts": {"bundle": str(bundle)}})())
+    expected = local.predict(None, rows)
+    if not remote["prediction"].equals(expected["prediction"]) or not np.allclose(
+        remote.drop(columns="prediction").to_numpy(),
+        expected.drop(columns="prediction").to_numpy(),
+    ):
+        raise RuntimeError("Registry model predictions differ from the local bundle")
+    return {
+        "uri": f"models:/{name}@{alias}",
+        "rows": len(rows),
+        "prediction_counts": remote["prediction"].value_counts().to_dict(),
+    }
+
+
+def register_fixed_candidate(
+    config,
+    output,
+    bundle,
+    digest,
+    report,
+    evaluate,
+    *,
+    promotion="dry-run",
+    alias=STAGING_ALIAS,
+    profile="full",
+    verification_rows=None,
+):
+    """Stage the candidate, then compare the resolved incumbent on the same rows.
+
+    ``promotion`` is ``disabled`` (no comparison), ``dry-run`` (evaluate the
+    champion on the candidate's population and report the decision without
+    touching the ``champion`` alias) or ``apply`` (move ``champion`` on success).
+    """
+    if promotion not in PROMOTION_MODES:
+        raise ValueError(f"Promotion mode must be one of {PROMOTION_MODES}")
+    if promotion == "apply" and (alias != STAGING_ALIAS or profile != "full"):
+        raise ValueError("Only a full run registered as staging may be promoted")
+    tracking = config["mlflow"]
+    name = tracking["registered_model_name"]
+    client = MlflowClient()
+    experiment = config["training"]["fixed"]["experiment_name"]
+    if profile != "full":
+        experiment += f"/{profile}"
+    mlflow.set_experiment(experiment)
+    try:
+        registered = client.get_registered_model(name)
+    except MlflowException as error:
+        if error.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
+        registered = client.create_registered_model(name)
+    incumbent = registered.aliases.get("champion")
+    frozen = json.loads((bundle / "frozen.json").read_text())
+    coreset = coreset_sha256(output / "samples")
+    with mlflow.start_run(run_name=f"fixed-retraining-{profile}") as run:
+        mlflow.set_tags(
+            {
+                "training_strategy": "fixed",
+                "run_profile": profile,
+                "promotion_mode": promotion,
+                "bundle_sha256": digest,
+                "coreset_sha256": coreset,
+                "data.train_sha256": report["train_sha256"],
+                "data.validation_sha256": report["validation_sha256"],
+                "data.population_sha256": report["validation"]["population_sha256"],
+                "data.split_manifest_sha256": report.get("split_manifest_sha256", ""),
+                "config.frozen_sha256": report["frozen_sha256"],
+                "git.commit": report["provenance"]["git_commit"] or "unknown",
+                "mlflow.source.git.commit": report["provenance"]["git_commit"]
+                or "unknown",
+                "feature_semantics": report["feature_semantics"],
+                "champion_at_start": str(incumbent),
+            }
+        )
+        mlflow.log_params(
+            {
+                **frozen["parameters"]["xgb"],
+                "seed": config["training"]["seed"],
+                "features": len(frozen["features"]),
+                "sampling_features": len(frozen["sampling_features"]),
+                "sampling_fraction": 0.05,
+                "sampling_method": "incremental-leverage",
+                "sampling_boundaries": ",".join(
+                    config["training"]["fixed"]["sampling_boundaries"]
+                ),
+                "selection_trial": frozen["trial"],
+                "class_weight": frozen["parameters"]["class_weight"],
+                "device": "cpu",
+                "threads": config["training"]["fixed"]["threads"],
+                "train_rows": report["train_rows"],
+                "eligible_rows": report["eligible"],
+                "profile": profile,
+            }
+        )
+        mlflow.log_metrics(
+            {**_validation_metrics(report["validation"]), **_stage_metrics(report)}
+        )
+        mlflow.log_text(
+            _classification_report(report["validation"]),
+            "evaluation/classification_report.txt",
+        )
+        mlflow.log_text(
+            _confusion_matrix(report["validation"]), "evaluation/confusion_matrix.csv"
+        )
+        mlflow.log_dict(
+            {"features": frozen["features"]}, "features/selected_features.json"
+        )
+        mlflow.log_dict(
+            {"features": frozen["sampling_features"]},
+            "features/sampling_features.json",
+        )
+        mlflow.log_artifact(str(bundle / "training_source/configs/config.yaml"), "config")
+        mlflow.log_artifact(config["training"]["fixed"]["winner_config"], "config")
+        mlflow.log_artifact(str(output / "report.json"))
+        for path in sorted((output / "samples").rglob("*")):
+            if path.suffix in {".json", ".npy"}:
+                mlflow.log_artifact(
+                    str(path),
+                    "sampling/"
+                    + path.parent.relative_to(output / "samples").as_posix(),
+                )
+        with TemporaryDirectory() as temporary:
+            model_path = Path(temporary) / "model"
+            mlflow.pyfunc.save_model(
+                str(model_path),
+                python_model=FrozenFeatureModel(),
+                artifacts={"bundle": str(bundle)},
+                signature=feature_signature(frozen["features"]),
+                pip_requirements=str(bundle / "model-requirements.txt"),
+                code_paths=["src"],
+            )
+            client.log_artifacts(run.info.run_id, str(model_path), "model")
+        candidate = client.create_model_version(
+            name,
+            run.info.artifact_uri.rstrip("/") + "/model",
+            run.info.run_id,
+            tags={
+                "bundle_sha256": digest,
+                "training_strategy": "fixed",
+                "run_profile": profile,
+                "coreset_sha256": coreset,
+            },
+        )
+        if candidate.status != "READY":
+            raise RuntimeError("Candidate is not ready")
+        client.set_registered_model_alias(name, alias, candidate.version)
+        if str(client.get_model_version_by_alias(name, alias).version) != str(
+            candidate.version
+        ):
+            raise RuntimeError(f"{alias} alias readback differs")
+        result = {
+            "registered_model": name,
+            "experiment": experiment,
+            "version": str(candidate.version),
+            "alias": alias,
+            "promoted": False,
+            "promotion_mode": promotion,
+            "run_id": run.info.run_id,
+            "reason": "Promotion disabled",
+            "champion_at_start": None if incumbent is None else str(incumbent),
+        }
+        if verification_rows is not None:
+            result["verification"] = verify_registered_model(
+                name, alias, bundle, verification_rows
+            )
+            mlflow.log_dict(result["verification"], "registry/verification.json")
+        if promotion == "disabled":
+            return result
+        current = None
+        if incumbent is not None:
+            active = client.get_model_version(name, incumbent)
+            if not active.tags.get("bundle_sha256"):
+                result["reason"] = "Incumbent requires a compatible feature bundle"
+                return result
+            path = client.download_artifacts(active.run_id, "model/artifacts/bundle")
+            artifacts.verify_bundle(Path(path), active.tags["bundle_sha256"])
+            comparison = evaluate(Path(path))
+            artifacts.write_json(output / "champion-evaluation.json", comparison)
+            mlflow.log_artifact(str(output / "champion-evaluation.json"))
+            if (
+                comparison["population_sha256"]
+                != report["validation"]["population_sha256"]
+            ):
+                raise ValueError(
+                    "Candidate and incumbent evaluation populations differ"
+                )
+            current = {
+                "macro_f1": comparison["macro_f1"],
+                "validation_sha256": report["validation_sha256"],
+            }
+        passed, reason = decide_promotion(
+            report["validation"]["macro_f1"],
+            report["validation"]["dummy_macro_f1"],
+            current,
+            report["validation_sha256"],
+        )
+        result["reason"] = reason
+        result["comparison"] = {
+            "population_sha256": report["validation"]["population_sha256"],
+            "support": report["validation"]["support"],
+            "candidate_macro_f1": report["validation"]["macro_f1"],
+            "dummy_macro_f1": report["validation"]["dummy_macro_f1"],
+            "champion_version": None if incumbent is None else str(incumbent),
+            "champion_macro_f1": current and current["macro_f1"],
+            "would_promote": passed,
+            "reason": reason,
+        }
+        mlflow.log_dict(result["comparison"], "promotion/comparison.json")
+        if current is not None:
+            mlflow.log_metric("champion_macro_f1", current["macro_f1"])
+        mlflow.set_tag("promotion_would_pass", str(passed))
+        if promotion == "dry-run":
+            result["reason"] = f"Dry-run: {reason}"
+            client.set_model_version_tag(
+                name, candidate.version, "promotion_dry_run", reason
+            )
+            if client.get_registered_model(name).aliases.get("champion") != incumbent:
+                raise RuntimeError("Champion changed during a dry-run comparison")
+            return result
+        if client.get_registered_model(name).aliases.get("champion") != incumbent:
+            raise RuntimeError("Champion changed during comparison; promotion aborted")
+        if passed:
+            client.set_registered_model_alias(name, "champion", candidate.version)
+            if str(client.get_model_version_by_alias(name, "champion").version) != str(
+                candidate.version
+            ):
+                raise RuntimeError("Champion readback differs")
+            result["promoted"] = True
+        client.set_model_version_tag(name, candidate.version, "promotion", reason)
+        return result

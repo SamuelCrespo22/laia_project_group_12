@@ -1,4 +1,4 @@
-"""Retrospective prediction orchestration for the separately versioned No-Drift path."""
+"""Retrospective prediction orchestration for the separately versioned feature pipeline path."""
 
 import hashlib
 import json
@@ -27,28 +27,10 @@ from src.features.temporal_audit import (
     visible_aircraft_history,
     visible_operation_interval,
 )
+from src.models.artifacts import verify_bundle as verify_bundle
 
 LOGGER = logging.getLogger(__name__)
 TIME_POLICY = "service-month-end-v1"
-
-
-def verify_bundle(bundle, digest):
-    manifest_path = bundle / "manifest.json"
-    if sha256(manifest_path) != digest:
-        raise ValueError("Bundle manifest digest differs")
-    manifest = json.loads(manifest_path.read_bytes())
-    for name, expected in manifest["files"].items():
-        path = (bundle / name).resolve()
-        if not path.is_relative_to(bundle.resolve()) or sha256(path) != expected:
-            raise ValueError(f"Bundle artifact digest differs: {name}")
-    if (
-        manifest["refit"] != "tr_v_t"
-        or manifest["class_order"] != list(CLASSES)
-        or len(manifest["features"]) != 217
-        or len(set(manifest["features"])) != 217
-    ):
-        raise ValueError("Unexpected baseline package")
-    return manifest
 
 
 class CoverageError(Exception):
@@ -193,7 +175,7 @@ class PeriodPredictor:
                 data, _, _ = self.daily(pd.Timestamp(day))
             except (CoverageError, NoServiceRows, Timeout, OSError, pa.ArrowException):
                 LOGGER.warning(
-                    "No-Drift /classify history unavailable for %s", day, exc_info=True
+                    "feature pipeline /classify history unavailable for %s", day, exc_info=True
                 )
                 continue
             rows = defaultdict(list)
@@ -234,7 +216,7 @@ class PeriodPredictor:
                         zip(unique, self.model.predict_proba(data.matrix[unique]))
                     )
                 except Exception:
-                    LOGGER.exception("No-Drift /classify inference failed for %s", day)
+                    LOGGER.exception("feature pipeline /classify inference failed for %s", day)
                     continue
                 for position, index in matches.items():
                     scores = classified[index]
@@ -298,7 +280,7 @@ class PeriodPredictor:
                 )
                 continue
             except (OSError, pa.ArrowException):
-                LOGGER.exception("No-Drift archive or feature cache read/write failed")
+                LOGGER.exception("feature pipeline archive or feature cache read/write failed")
                 result["coverage"].append(
                     {
                         "service_date": stamp,

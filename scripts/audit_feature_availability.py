@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import confusion_matrix
 
-from scripts.evaluate_nodrift_months import (
+from scripts.evaluate_model_months import (
     atomic_json,
     classifier,
     digest,
@@ -16,7 +16,7 @@ from scripts.evaluate_nodrift_months import (
     read_bundle,
     verified_sources,
 )
-from scripts.validate_nodrift_replay import macro_f1
+from scripts.validate_feature_replay import macro_f1
 from src.data.preprocessor import (
     CLASSES,
     filter_valid_flights,

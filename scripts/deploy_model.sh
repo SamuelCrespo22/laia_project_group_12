@@ -31,25 +31,40 @@ install_cron() {
 # recreated, so Prometheus and Grafana keep running through a deployment.
 start_api() {
     {
-        if [[ "$2" == bundle ]] || grep -qx 'NODRIFT_CLASSIFY=1' .env; then
-            grep -Ev '^(MODEL_VERSION|NODRIFT_CLASSIFY|NODRIFT_MODEL_ROOT)=' .env || true
+        if [[ "$2" == bundle ]] || grep -qx 'PERIOD_CLASSIFY=1' .env; then
+            grep -Ev '^(MODEL_VERSION|PERIOD_CLASSIFY|PERIOD_MODEL_ROOT)=' .env || true
         else
             grep -v '^MODEL_VERSION=' .env || true
         fi
         printf 'MODEL_VERSION=%s\n' "$1"
         if [[ "$2" == bundle ]]; then
-            printf 'NODRIFT_CLASSIFY=1\nNODRIFT_MODEL_ROOT=/app/models/nodrift\n'
+            printf 'PERIOD_CLASSIFY=1\nPERIOD_MODEL_ROOT=/app/models/bundles\n'
+        elif grep -Eq '^(PERIOD_CLASSIFY|NODRIFT_CLASSIFY)=1$' .env; then
+            printf 'PERIOD_CLASSIFY=0\n'
         fi
     } > .env.tmp
     mv .env.tmp .env
-    unset MODEL_VERSION NODRIFT_CLASSIFY NODRIFT_MODEL_ROOT
+    unset MODEL_VERSION PERIOD_CLASSIFY PERIOD_MODEL_ROOT
     docker compose -f "$COMPOSE_FILE" up -d --force-recreate api
 }
 
+# Compatibility with shell environments from the previous deployment.
+MODEL_SMOKE_REQUEST=${MODEL_SMOKE_REQUEST:-${NODRIFT_SMOKE_REQUEST:-}}
+MODEL_SMOKE_TIMEOUT=${MODEL_SMOKE_TIMEOUT:-${NODRIFT_SMOKE_TIMEOUT:-30}}
+
+smoke_request() {
+    if [[ -n ${MODEL_SMOKE_REQUEST:-} ]]; then
+        cat "$MODEL_SMOKE_REQUEST"
+    else
+        # Unique published BTS flight, also usable on a fresh VM.
+        echo '{"instances":[{"FL_DATE":"2023-07-31","OP_UNIQUE_CARRIER":"AA","OP_CARRIER_FL_NUM":"1","ORIGIN":"JFK","DEST":"LAX","CRS_DEP_TIME":600,"CRS_ARR_TIME":859,"CRS_ELAPSED_TIME":359,"DISTANCE":2475}]}'
+    fi
+}
+
 smoke_bundle() {
-    local request_id="nodrift-deploy-$(date +%s)-$$" payload response log_file attempt
-    payload=$(jq -ce --arg id "$request_id" '.instances | select(length == 1) | {instances: ., request_id: $id, mode: "sandbox"}' "$NODRIFT_SMOKE_REQUEST") || return 1
-    response=$(curl -fsS --max-time "${NODRIFT_SMOKE_TIMEOUT:-30}" -H 'Content-Type: application/json' \
+    local request_id="model-deploy-$(date +%s)-$$" payload response log_file attempt
+    payload=$(smoke_request | jq -ce --arg id "$request_id" '.instances | select(length == 1) | {instances: ., request_id: $id, mode: "sandbox"}') || return 1
+    response=$(curl -fsS --max-time "${MODEL_SMOKE_TIMEOUT:-30}" -H 'Content-Type: application/json' \
         --data-binary "$payload" "${HEALTH_URL%/health}/classify") || return 1
     jq -e '.classifications | length == 1' <<< "$response" > /dev/null || return 1
     log_file="sandbox/predictions-$(date -u +%F).jsonl"
@@ -78,12 +93,12 @@ restore_model() {
         rm -f "$MODEL_DIR/model.joblib" || return 1
     fi
     if [[ -f "$BACKUP/current.json" ]]; then
-        cp -p "$BACKUP/current.json" "$MODEL_DIR/nodrift/current.json.tmp" && mv "$MODEL_DIR/nodrift/current.json.tmp" "$MODEL_DIR/nodrift/current.json" || return 1
+        cp -p "$BACKUP/current.json" "$MODEL_DIR/bundles/current.json.tmp" && mv "$MODEL_DIR/bundles/current.json.tmp" "$MODEL_DIR/bundles/current.json" || return 1
     else
-        rm -f "$MODEL_DIR/nodrift/current.json" || return 1
+        rm -f "$MODEL_DIR/bundles/current.json" || return 1
     fi
     version=$(sed -n 's/^MODEL_VERSION=//p' .env | tail -n 1)
-    unset MODEL_VERSION NODRIFT_CLASSIFY NODRIFT_MODEL_ROOT
+    unset MODEL_VERSION PERIOD_CLASSIFY PERIOD_MODEL_ROOT
     if [[ -f "$BACKUP/model.joblib" ]]; then
         docker compose -f "$COMPOSE_FILE" up -d --force-recreate api && is_healthy "${version:-unknown}" || return 1
     else
@@ -105,7 +120,11 @@ is_healthy() {
 deploy() {
     cd "$DEPLOY_DIR"
     exec 9> .deploy.lock
-    flock -n 9 || exit 0
+    if [[ -n ${1:-} ]]; then
+        flock -w 120 9
+    else
+        flock -n 9 || exit 0
+    fi
     [[ ! -f .deploy-image.previous ]] || { log "Image deployment needs recovery first"; exit 1; }
     if [[ -f "$BACKUP/active" ]]; then
         restore_model || { log "CRITICAL: interrupted model deployment could not be restored"; exit 1; }
@@ -117,6 +136,10 @@ deploy() {
     source .env
     : "${MLFLOW_URL:?Set MLFLOW_URL in .env}"
     : "${IMAGE_TAG:?Set IMAGE_TAG in .env}"
+    if [[ -n ${1:-} && "$1" != "$IMAGE_TAG" ]]; then
+        log "Skipping superseded image $1"
+        return
+    fi
 
     local info version run_id installed failed format=joblib
     local model="$MODEL_DIR/model.joblib"
@@ -130,15 +153,18 @@ deploy() {
     fi
     installed=$(cat "$MODEL_DIR/VERSION" 2> /dev/null || true)
     failed=$(cat "$MODEL_DIR/FAILED_VERSION" 2> /dev/null || true)
-    if [[ "$version" == "$installed" || "$version" == "$failed" ]]; then
+    if [[ "$version" == "$installed" ]] || { [[ "$version" == "$failed" ]] && [[ "$format" != bundle || -z ${1:-} ]]; }; then
         exit 0
     fi
 
     log "Deploying champion version $version (run $run_id)"
     if [[ "$format" == bundle ]]; then
-        : "${NODRIFT_SMOKE_REQUEST:?Set NODRIFT_SMOKE_REQUEST to a local JSON file with one BTS flight}"
-        [[ -r "$NODRIFT_SMOKE_REQUEST" && -f "$model" ]] || { log "Smoke request or legacy rollback model missing"; exit 1; }
-        mkdir -p -m 755 "$MODEL_DIR/nodrift"
+        local smoke_day
+        smoke_day=$(smoke_request | jq -er '.instances | select(length == 1) | .[0].FL_DATE | strings')
+        [[ -f "$model" ]] || { log "Legacy rollback model missing"; exit 1; }
+        mkdir -p -m 755 "$MODEL_DIR/bundles"
+        # Docker creates a missing bind mount as root. Change only the BTS directory.
+        docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T --user 0:0 --entrypoint chown api 10001:10001 /app/bts
     else
         curl -fsS -o "$model.tmp" "$MLFLOW_URL/get-artifact?path=pipeline.joblib&run_uuid=$run_id"
         chmod 644 "$model.tmp"
@@ -146,7 +172,7 @@ deploy() {
     mkdir "$BACKUP"
     cp -p .env "$BACKUP/.env"
     if [[ -f "$model" ]]; then cp -p "$model" "$BACKUP/model.joblib"; fi
-    if [[ -f "$MODEL_DIR/nodrift/current.json" ]]; then cp -p "$MODEL_DIR/nodrift/current.json" "$BACKUP/current.json"; fi
+    if [[ -f "$MODEL_DIR/bundles/current.json" ]]; then cp -p "$MODEL_DIR/bundles/current.json" "$BACKUP/current.json"; fi
     touch "$BACKUP/active"
 
     if activate "$format" "$version" "$model" && start_api "$version" "$format" && is_healthy "$version" &&
@@ -171,9 +197,12 @@ deploy() {
 activate() {
     if [[ "$1" == bundle ]]; then
         docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
-            -v "$MODEL_DIR/nodrift:/model-sync" --entrypoint python api \
-            -m scripts.sync_nodrift_bundle --tracking-uri "$MLFLOW_URL" --output /model-sync \
-            --name "$REGISTERED_MODEL" --version "$2"
+            -v "$MODEL_DIR/bundles:/model-sync" --entrypoint python api \
+            -m scripts.sync_model_bundle --tracking-uri "$MLFLOW_URL" --output /model-sync \
+            --name "$REGISTERED_MODEL" --version "$2" || return 1
+        # Populate the persistent daily cache as the serving user before switching traffic.
+        docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T --entrypoint python api \
+            -c 'from pathlib import Path; import sys, pandas as pd; from src.api.period import PeriodPredictor; PeriodPredictor(Path("/app/models/bundles"), Path("/app/bts"), Path("/app/cache/features"), 0).daily(pd.Timestamp(sys.argv[1]))' "$smoke_day"
     else
         mv "$3.tmp" "$3"
     fi
@@ -181,6 +210,7 @@ activate() {
 
 case "${1:-}" in
     --install-cron) install_cron ;;
+    --after-image) deploy "${2:?Missing deployed image SHA}" ;;
     --verify-bundle)
         cd "$DEPLOY_DIR"
         # shellcheck disable=SC1091

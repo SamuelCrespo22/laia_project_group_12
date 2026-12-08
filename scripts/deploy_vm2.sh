@@ -75,7 +75,7 @@ start() {
     set_image_tag "$1" &&
         docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api &&
         is_running "$1" && is_healthy &&
-        { [[ "$(env_value NODRIFT_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
+        { [[ "$(env_value PERIOD_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
 }
 
 # Runs on every exit. If the new image was configured but not confirmed,

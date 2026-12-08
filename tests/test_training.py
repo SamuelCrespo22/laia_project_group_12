@@ -2,6 +2,9 @@
 
 import copy
 import json
+from importlib.metadata import version
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -18,7 +21,14 @@ from src.data.preprocessor import (
     load_config,
 )
 from src.data.temporal_split import load_split_config
-from src.models.artifacts import load_model, save_model, training_diagnostics
+from src.models import tracking
+from src.models import train as training
+from src.models.artifacts import (
+    load_model,
+    save_model,
+    training_diagnostics,
+    verify_bundle,
+)
 from src.models.evaluation import evaluate
 from src.models.experiments import expanding_folds, prepare_split
 from src.models.factory import create_model
@@ -779,3 +789,637 @@ def test_cv_selection_invariant_to_fixed_validation(environment, tmp_path):
     assert [(r["cv_macro_f1"], r["cv_log_loss"]) for r in first["results"]] == [
         (r["cv_macro_f1"], r["cv_log_loss"]) for r in second["results"]
     ]
+
+
+@pytest.fixture
+def training_config(tmp_path):
+    config = yaml.safe_load(Path("configs/config.yaml").read_text())
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    rows = []
+    for day in ("2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"):
+        for i in range(180):
+            rows.append(
+                {
+                    "FL_DATE": pd.Timestamp(day),
+                    "ARR_DELAY": float((0, 30, 90)[i % 3]),
+                    "DEP_DELAY": 0.0,
+                    "CANCELLED": 0.0,
+                    "DIVERTED": 0.0,
+                    "OP_UNIQUE_CARRIER": "AA",
+                    "OP_CARRIER_FL_NUM": str(i + 1),
+                    "ORIGIN": "JFK",
+                    "DEST": "LAX",
+                    "TAIL_NUM": f"N{i}",
+                    "ORIGIN_STATE_ABR": "NY",
+                    "DEST_STATE_ABR": "CA",
+                    "CRS_DEP_TIME": 900.0,
+                    "CRS_ARR_TIME": 1200.0,
+                    "CRS_ELAPSED_TIME": 360.0,
+                    "DISTANCE": 2475.0,
+                    "TAXI_IN": 5.0,
+                    "TAXI_OUT": 10.0,
+                    "TOTAL_ADD_GTIME": 0.0,
+                }
+            )
+    pd.DataFrame(rows).to_parquet(raw / "flights_fixture.parquet", index=False)
+    processed = tmp_path / "processed"
+    config["data"]["raw_dir"] = str(raw)
+    config["temporal_split"]["output_dir"] = str(processed)
+    config["temporal_split"]["batch_size"] = 100
+    config["training"]["manifest_path"] = str(
+        processed / "temporal_split_manifest.json"
+    )
+    config["training"]["fixed"]["batch_size"] = 32
+    config["training"]["fixed"]["memory_reserve_mb"] = 0
+    config["training"]["fixed"]["serving_sklearn_version"] = version("scikit-learn")
+    frozen = yaml.safe_load(
+        Path(config["training"]["fixed"]["winner_config"]).read_text()
+    )["fixed_model"]
+    frozen["parameters"]["xgb"].update(n_estimators=2, max_depth=2)
+    frozen_path = tmp_path / "feature_selection.yaml"
+    frozen_path.write_text(yaml.safe_dump({"fixed_model": frozen}))
+    config["training"]["fixed"]["winner_config"] = str(frozen_path)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config))
+    return path
+
+
+def test_full_entrypoint_single_fit_reproducible_incremental_sample(
+    training_config, tmp_path, monkeypatch
+):
+    calls = []
+    original = training.fit_precomputed
+
+    def fit(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(training, "fit_precomputed", fit)
+    reports = []
+    for name in ("first", "second"):
+        output = tmp_path / name
+        reports.append(
+            training.main(
+                [
+                    "--config",
+                    str(training_config),
+                    "--mode",
+                    "fixed",
+                    "--output-dir",
+                    str(output),
+                    "--no-tracking",
+                ]
+            )
+        )
+        verify_bundle(output / "bundle", reports[-1]["bundle_sha256"])
+        wrapped = tracking.FrozenFeatureModel()
+        wrapped.load_context(
+            SimpleNamespace(artifacts={"bundle": str(output / "bundle")})
+        )
+        features = training.read_json(output / "bundle/manifest.json")["features"]
+        prediction = wrapped.predict(
+            None, pd.DataFrame(np.nan, index=[0], columns=features)
+        )
+        assert prediction.filter(like="p_").shape == (1, 3)
+        assert reports[-1]["train_rows"] == 27
+        assert reports[-1]["validation"]["support"] == 180
+        assert training.read_json(output / "status.json")["state"] == "completed"
+        assert (
+            len(training.read_json(output / "bundle/manifest.json")["features"]) == 217
+        )
+    assert len(calls) == 2  # One real CPU XGBoost fit in each independent execution.
+    for block in range(3):
+        path = Path("samples") / f"sample-{block}" / "indices.npy"
+        np.testing.assert_array_equal(
+            np.load(tmp_path / "first" / path), np.load(tmp_path / "second" / path)
+        )
+    assert reports[0]["validation"] == reports[1]["validation"]
+    with pytest.raises(FileExistsError):
+        training.run_fixed(training_config, tmp_path / "first", tracking=False)
+
+
+def test_cli_promotion_defaults(training_config, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        training, "run_fixed", lambda *a, **kw: seen.append(kw) or {"registry": None}
+    )
+    base = ["--config", str(training_config), "--mode", "fixed", "--no-tracking"]
+    for extra, expected in (
+        (["--profile", "smoke"], "dry-run"),
+        ([], "apply"),
+        (["--no-promote"], "disabled"),
+        (["--promotion", "dry-run"], "dry-run"),
+    ):
+        training.main([*base, *extra, "--output-dir", str(tmp_path / str(len(seen)))])
+        assert seen[-1]["promotion"] == expected, extra
+
+
+def test_tracked_runs_register_and_dry_run_keeps_champion(
+    training_config, tmp_path, monkeypatch
+):
+    """Real fixed executions against a local SQLite registry, never VM1."""
+    from mlflow.tracking import MlflowClient
+
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    config = yaml.safe_load(training_config.read_text())
+    config["training"]["tracking"] = {"enabled": True}
+    training_config.write_text(yaml.safe_dump(config))
+    client = MlflowClient(uri)
+    base = config["training"]["fixed"]["experiment_name"]
+    for name in (base, f"{base}/smoke"):
+        client.create_experiment(
+            name, artifact_location=(tmp_path / "artifacts").as_uri()
+        )
+    name = config["mlflow"]["registered_model_name"]
+
+    first = training.run_fixed(training_config, tmp_path / "full", promotion="apply")
+    # Synthetic labels ignore the features, so the rule keeps Dummy's tie out.
+    assert first["registry"]["promoted"] is False
+    assert "does not beat Dummy" in first["registry"]["reason"]
+    assert "champion" not in client.get_registered_model(name).aliases
+    client.set_registered_model_alias(name, "champion", first["registry"]["version"])
+    assert first["registry"]["verification"]["rows"] > 0
+    run = client.get_run(first["registry"]["run_id"])
+    assert run.data.params["features"] == "217"
+    assert run.data.params["sampling_features"] == "25"
+    assert run.data.tags["coreset_sha256"] == run.data.tags["coreset_sha256"].lower()
+    for key in ("val_macro_f1", "val_accuracy", "dummy_macro_f1",
+                "stage.sampling.seconds", "stage.fitting.rss_peak_bytes",
+                "stage.evaluation.seconds", "total.rss_peak_bytes"):
+        assert key in run.data.metrics, key
+    logged = {a.path for a in client.list_artifacts(run.info.run_id, "evaluation")}
+    assert "evaluation/confusion_matrix.csv" in logged
+    features = client.list_artifacts(run.info.run_id, "features")
+    assert {a.path for a in features} == {
+        "features/selected_features.json", "features/sampling_features.json"
+    }
+
+    second = training.run_fixed(
+        training_config, tmp_path / "smoke", promotion="dry-run", profile="smoke",
+        smoke_days=1,
+    )
+    registry = second["registry"]
+    aliases = {k: str(v) for k, v in client.get_registered_model(name).aliases.items()}
+    assert aliases["champion"] == first["registry"]["version"]
+    assert aliases["staging"] == first["registry"]["version"]
+    assert aliases["smoke-test"] == registry["version"]
+    assert registry["promoted"] is False and registry["reason"].startswith("Dry-run")
+    comparison = registry["comparison"]
+    assert comparison["champion_version"] == first["registry"]["version"]
+    assert comparison["population_sha256"] == second["validation"]["population_sha256"]
+    assert {"candidate_macro_f1", "dummy_macro_f1", "champion_macro_f1"} <= set(
+        comparison
+    )
+    assert client.get_experiment_by_name(f"{base}/smoke") is not None
+
+
+def test_invalid_selection_rejected_before_io(training_config):
+    config = yaml.safe_load(training_config.read_text())
+    frozen = yaml.safe_load(
+        Path(config["training"]["fixed"]["winner_config"]).read_text()
+    )["fixed_model"]
+    broken = copy.deepcopy(frozen)
+    broken["features"][0] = broken["features"][1]
+    with pytest.raises(ValueError, match="217 distinct"):
+        training.validate_fixed(config, broken)
+    config["training"]["fixed"]["sampling_boundaries"][-1] = "2023-08-01"
+    with pytest.raises(ValueError, match="boundaries"):
+        training.validate_fixed(config, frozen)
+
+
+def test_incompatible_runtime_and_manifest_fail_before_training(
+    training_config, tmp_path
+):
+    config = yaml.safe_load(training_config.read_text())
+    config["training"]["fixed"]["serving_sklearn_version"] = "0.0.0"
+    training_config.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="scikit-learn must match serving"):
+        training.run_fixed(training_config, tmp_path / "not-created", tracking=False)
+    assert not (tmp_path / "not-created").exists()
+    config["training"]["fixed"]["serving_sklearn_version"] = version("scikit-learn")
+    config["training"]["manifest_path"] = str(tmp_path / "stale.json")
+    training_config.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="official splitter output"):
+        training.run_fixed(training_config, tmp_path / "not-created", tracking=False)
+
+
+def test_official_workflow_uses_vm1_and_real_entrypoint():
+    workflow = yaml.safe_load(Path(".github/workflows/training.yml").read_text())
+    job = workflow["jobs"]["train"]
+    assert job["runs-on"] == ["self-hosted", "linux", "vm1"]
+    assert job["steps"][0]["with"]["lfs"] is True
+    steps = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "-m src.models.train --mode fixed" in steps
+    assert "EXPERIMENT_NAME" not in steps
+    assert '--promotion "$PROMOTION"' in steps and '--profile "$PROFILE"' in steps
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert inputs["promotion"]["default"] == "dry-run"
+    assert inputs["profile"]["default"] == "smoke"
+    # Only an applied promotion on main reaches VM2; dry-run never deploys.
+    deploy = workflow["jobs"]["deploy"]["if"]
+    assert "inputs.promotion == 'apply'" in deploy
+    assert "github.ref == 'refs/heads/main'" in deploy
+    assert "needs.train.outputs.promoted == 'true'" in deploy
+    assert "inputs.promotion != 'apply'" in job["if"]
+    assert "deploy_model.sh" not in steps
+    unchanged = next(
+        s for s in job["steps"] if s.get("name", "").startswith("Confirm champion")
+    )
+    assert unchanged["if"] == "inputs.promotion != 'apply'"
+
+
+def test_smoke_profile_limits_days_and_never_promotes(training_config, tmp_path):
+    days = pd.date_range("2022-08-01", "2023-06-30")
+    bounds = list(map(pd.Timestamp, ["2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"]))
+    kept = training.limit_days(days, bounds, 2)
+    assert list(kept.strftime("%Y-%m-%d")) == [
+        "2022-08-08", "2022-08-09", "2022-11-25", "2022-11-26", "2023-02-15", "2023-02-16"
+    ]
+    with pytest.raises(ValueError, match="smoke run cannot apply"):
+        training.run_fixed(
+            training_config, tmp_path / "x", tracking=False, profile="smoke",
+            promotion="apply",
+        )
+    assert not (tmp_path / "x").exists()
+    with pytest.raises(SystemExit):
+        training.main(["--config", str(training_config), "--mode", "fixed",
+                       "--profile", "smoke", "--promotion", "apply", "--no-tracking"])
+    with pytest.raises(SystemExit):
+        training.main(["--config", str(training_config), "--mode", "fixed",
+                       "--no-promote", "--promotion", "apply", "--no-tracking"])
+
+
+@pytest.mark.parametrize(
+    "promotion,incumbent_score,expected,would",
+    [
+        ("disabled", 0.4, False, None),
+        ("dry-run", 0.4, False, True),
+        ("dry-run", 0.5, False, False),
+        ("apply", 0.5, False, False),
+        ("apply", 0.4, True, True),
+    ],
+)
+def test_registration_can_stage_without_touching_champion(
+    tmp_path,
+    monkeypatch,
+    promotion,
+    incumbent_score,
+    expected,
+    would,
+):
+    """Use a fake registry only. No test can contact the VM1 Registry."""
+    aliases = []
+    state = {"champion": "4"}
+
+    def alias(name, label, value):
+        aliases.append((name, label, value))
+        state[label] = value
+
+    fake = SimpleNamespace(
+        get_registered_model=lambda name: SimpleNamespace(aliases=dict(state)),
+        log_artifacts=lambda *args: None,
+        create_model_version=lambda *args, **kwargs: SimpleNamespace(
+            status="READY", version="5"
+        ),
+        set_registered_model_alias=alias,
+        get_model_version=lambda *args: SimpleNamespace(
+            run_id="incumbent",
+            tags={"training_strategy": "fixed", "bundle_sha256": "synthetic"},
+        ),
+        download_artifacts=lambda *args: str(tmp_path),
+        get_model_version_by_alias=lambda name, label: SimpleNamespace(
+            version=state[label]
+        ),
+        set_model_version_tag=lambda *args: None,
+    )
+    evaluated = []
+    monkeypatch.setattr(tracking.artifacts, "verify_bundle", lambda *a: None)
+    monkeypatch.setattr(tracking, "MlflowClient", lambda: fake)
+    monkeypatch.setattr(tracking.mlflow, "set_experiment", lambda *a: None)
+    for name in (
+        "set_tags",
+        "log_params",
+        "log_metrics",
+        "log_artifact",
+        "log_artifacts",
+        "log_text",
+        "log_dict",
+        "log_metric",
+        "set_tag",
+    ):
+        monkeypatch.setattr(tracking.mlflow, name, lambda *a: None)
+
+    class Run:
+        info = SimpleNamespace(
+            run_id="synthetic", artifact_uri="mlflow-artifacts:/synthetic"
+        )
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(tracking.mlflow, "start_run", lambda **kw: Run())
+    monkeypatch.setattr(tracking.mlflow.pyfunc, "save_model", lambda *a, **kw: None)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "frozen.json").write_text(
+        json.dumps(
+            {
+                "features": ["a"],
+                "sampling_features": ["a"],
+                "trial": 66,
+                "parameters": {"xgb": {}, "class_weight": "balanced"},
+            }
+        )
+    )
+    config = {
+        "mlflow": {"registered_model_name": "synthetic-only"},
+        "training": {
+            "seed": 42,
+            "fixed": {
+                "experiment_name": "synthetic",
+                "threads": 1,
+                "sampling_boundaries": ["2022-08-08", "2023-07-01"],
+                "winner_config": "synthetic.yaml",
+            },
+        },
+    }
+    (tmp_path / "samples").mkdir()
+    report = {
+        "validation_sha256": "synthetic",
+        "train_sha256": "synthetic",
+        "frozen_sha256": "synthetic",
+        "train_rows": 10,
+        "eligible": 200,
+        "provenance": {"git_commit": None},
+        "feature_semantics": "synthetic",
+        "fit": {"seconds": 1.0},
+        "stages": {"fitting": {"seconds": 1.0, "rss_peak_bytes": 1}},
+        "validation": {
+            "macro_f1": 0.45,
+            "dummy_macro_f1": 0.2,
+            "accuracy": 0.5,
+            "balanced_accuracy": 0.5,
+            "log_loss": 1.0,
+            "support": 3,
+            "class_order": ["on_time"],
+            "per_class": {
+                "on_time": {"precision": 1, "recall": 1, "f1": 1, "support": 3}
+            },
+            "confusion_matrix": [[3]],
+            "population_sha256": "same",
+        },
+    }
+    result = tracking.register_fixed_candidate(
+        config,
+        tmp_path,
+        bundle,
+        "synthetic",
+        report,
+        lambda path: evaluated.append(path)
+        or {"macro_f1": incumbent_score, "population_sha256": "same"},
+        promotion=promotion,
+    )
+    assert result["promoted"] is expected
+    assert aliases[0] == ("synthetic-only", "staging", "5")
+    assert state["champion"] == ("5" if expected else "4")
+    if promotion == "disabled":
+        assert not evaluated and "comparison" not in result
+    else:
+        # The champion was scored on the candidate's population.
+        assert evaluated and result["comparison"]["would_promote"] is would
+        assert result["comparison"]["champion_version"] == "4"
+    if promotion == "dry-run":
+        assert [a for a in aliases if a[1] == "champion"] == []
+        assert result["reason"].startswith("Dry-run")
+
+
+def test_experimental_entrypoint_delegates_the_original_pipeline(tmp_path, monkeypatch):
+    from src.models import experiments
+
+    config = yaml.safe_load(Path("configs/config.yaml").read_text())
+    path = tmp_path / "project.yaml"
+    path.write_text(yaml.safe_dump(config))
+    events = []
+
+    def experiment(parameters, prepared, cache, manifest, airports):
+        def run(stop, folds, step_only):
+            events.append(("baseline", stop, folds, step_only))
+            cache.mkdir(parents=True)
+            (cache / "run.json").write_text(json.dumps({"configuration": {"seed": 42}}))
+
+        return SimpleNamespace(run=run)
+
+    modules = {
+        "optuna": SimpleNamespace(),
+        "src.models.experiments": SimpleNamespace(
+            configuration=lambda path: {"seed": 42},
+            prepare=lambda *a: events.append(("prepare",)),
+            TemporalExperiment=experiment,
+        ),
+        "src.models.feature_rankings": SimpleNamespace(
+            run_rankings=lambda fold, *a: events.append(("ranking", fold)),
+        ),
+        "src.models.search": SimpleNamespace(
+            run_joint_search=lambda args: events.append(("optimize", args.trials)),
+        ),
+        "src.models.train": SimpleNamespace(
+            run_refit=lambda args: events.append(("refit", args.study.name)),
+        ),
+    }
+    monkeypatch.setattr(experiments, "import_module", modules.__getitem__)
+    monkeypatch.setattr("scripts.create_temporal_splits.build_splits", lambda *a: None)
+    result = training.main(
+        [
+            "--config",
+            str(path),
+            "--mode",
+            "experimental",
+            "--output-dir",
+            str(tmp_path / "workspace"),
+            "--no-tracking",
+        ]
+    )
+    assert result["stages"] == ["prepare", "baseline", "ranking", "optimize", "refit"]
+    assert events == [
+        ("prepare",),
+        ("baseline", 0, [0, 1, 2], True),
+        ("ranking", 1),
+        ("ranking", 2),
+        ("optimize", 100),
+        ("refit", "study"),
+    ]
+    with pytest.raises(ValueError, match="must follow"):
+        experiments.run_experimental(config, path, ["refit", "prepare"])
+
+
+def test_original_colab_algorithms_preserved():
+    import ast
+    import zipfile
+
+    def normalized_function(source, name):
+        node = next(
+            n
+            for n in ast.parse(source).body
+            if isinstance(n, ast.FunctionDef) and n.name == name
+        )
+
+        class WithoutImports(ast.NodeTransformer):
+            def visit_Import(self, node):
+                return None
+
+            def visit_ImportFrom(self, node):
+                return None
+
+        node = WithoutImports().visit(node)
+        node.name = "function"
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call):
+                call.keywords = [k for k in call.keywords if k.arg != "study_name"]
+        node.body = [
+            n for n in node.body if not isinstance(n, (ast.Import, ast.ImportFrom))
+        ]
+        return ast.dump(node, include_attributes=False)
+
+    historical = yaml.safe_load(Path("configs/config.yaml").read_text())["mlflow"][
+        "historical_import"
+    ]
+    sources = historical["archive_sources"]
+    base = Path(historical["base_archive"])
+    overlay = Path(historical["overlay_archive"])
+    if not base.exists() or not overlay.exists():
+        pytest.skip("Original Colab archives are local audit evidence")
+    with zipfile.ZipFile(base) as archive:
+        name = "src/models/leverage_sampling.py"
+        assert ast.dump(
+            ast.parse(archive.read(name)), include_attributes=False
+        ) == ast.dump(
+            ast.parse(Path(name).read_text()),
+            include_attributes=False,
+        )
+        for function in ("ranked", "train_rankings"):
+            assert normalized_function(
+                archive.read("src/models/feature_rankings.py"), function
+            ) == normalized_function(
+                Path("src/models/feature_rankings.py").read_text(),
+                function,
+            )
+        assert normalized_function(
+            archive.read(sources["temporal"]), "temporal_plan"
+        ) == normalized_function(
+            Path("src/models/experiments.py").read_text(),
+            "temporal_plan",
+        )
+    with zipfile.ZipFile(overlay) as archive:
+        for role in ("joint", "refit"):
+            name = sources[role]
+            assert normalized_function(
+                archive.read(name), "run"
+            ) == normalized_function(
+                Path(
+                    "src/models/search.py" if role == "joint" else "src/models/train.py"
+                ).read_text(),
+                "run_joint_search" if role == "joint" else "run_refit",
+            )
+        assert normalized_function(
+            archive.read(sources["progressive"]), "fit"
+        ) == normalized_function(
+            Path("src/models/factory.py").read_text(),
+            "fit_precomputed",
+        )
+
+
+def test_incremental_supplement_matches_original_colab(tmp_path):
+    import ast
+    import zipfile
+
+    import pyarrow.parquet as pq
+
+    from src.features.flightsense import RATE_KEYS
+    from src.features.selection_dataset import RATES_INPUT
+    from src.models import artifacts, feature_selection, leverage_sampling
+
+    historical = yaml.safe_load(Path("configs/config.yaml").read_text())["mlflow"][
+        "historical_import"
+    ]
+    archive_path = Path(historical["overlay_archive"])
+    if not archive_path.exists():
+        pytest.skip("Original Colab archive is local audit evidence")
+    with zipfile.ZipFile(archive_path) as archive:
+        original = ast.parse(archive.read(historical["archive_sources"]["refit"]))
+    functions = [
+        node
+        for node in original.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"mature", "take_rows", "supplement"}
+    ]
+    names = [f"f{i}" for i in range(25)]
+    namespace = {
+        "np": np,
+        "pq": pq,
+        "Path": Path,
+        "CLASSES": CLASSES,
+        "RATE_KEYS": RATE_KEYS,
+        "RATES_INPUT": RATES_INPUT,
+        "artifacts": artifacts,
+        "FoldData": feature_selection.FoldData,
+        "class_quotas": leverage_sampling.class_quotas,
+        "leverage_bases": leverage_sampling.leverage_bases,
+        "sampled_positions": leverage_sampling.sampled_positions,
+        "TOP25": "synthetic",
+        "read_json": lambda path: {"features": names},
+    }
+    exec(
+        compile(ast.Module(body=functions, type_ignores=[]), "original_colab", "exec"),
+        namespace,
+    )
+    frame = pd.DataFrame(
+        np.random.default_rng(42).normal(size=(180, 25)), columns=names
+    )
+    frame["delay_severity"] = np.tile([0, 1, 2], 60)
+    frame["prediction_at"] = pd.Timestamp("2022-01-03T08:00Z")
+    frame["outcome_available"] = pd.Timestamp("2022-01-03T12:00Z")
+    frame["ORIGIN"], frame["DEST"], frame["OP_UNIQUE_CARRIER"] = "JFK", "LAX", "AA"
+    source, initial = tmp_path / "2022-01-03.parquet", tmp_path / "initial.parquet"
+    frame.to_parquet(source, index=False)
+    frame.iloc[:9].to_parquet(initial, index=False)
+    args = ([source], [initial], [], pd.Timestamp("2022-02-01", tz="UTC"), 180)
+    reference, reference_total = namespace["supplement"](
+        *args,
+        tmp_path / "reference",
+        {"seed": 42, "batch_size": 32},
+    )
+    actual, actual_total = feature_selection.supplement(
+        *args,
+        tmp_path / "current",
+        {"seed": 42, "batch_size": 32},
+        sampling_features=names,
+    )
+    assert actual_total == reference_total == 360
+    np.testing.assert_array_equal(
+        np.load(tmp_path / "reference/indices.npy"),
+        np.load(tmp_path / "current/indices.npy"),
+    )
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(actual[-1]), pd.read_parquet(reference[-1])
+    )
+
+
+def test_historical_serialized_model_imports_resolve():
+    import importlib
+
+    historical = yaml.safe_load(Path("configs/config.yaml").read_text())[
+        "compatibility"
+    ]["script_modules"]
+    for name, entry in historical.items():
+        if not entry["symbols"]:
+            continue
+        old_symbol, current_symbol = next(iter(entry["symbols"].items()))
+        assert getattr(importlib.import_module(name), old_symbol) is getattr(
+            importlib.import_module(entry["module"]),
+            current_symbol,
+        )

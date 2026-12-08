@@ -1,0 +1,307 @@
+{
+  "features": [
+    "prev_arr_delay",
+    "prev_was_delayed",
+    "turnaround",
+    "O__departure_delayed__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "O__taxi_out__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "tail_daily_delay",
+    "D__taxi_in__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "route_delay_rate",
+    "CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "scheduled_speed",
+    "AV__turnaround_deviation__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "airport_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "DEST",
+    "tight_turnaround",
+    "ORIGIN",
+    "R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "R__delay_recovery_ratio__P1DT0H0M0S_P1DT0H0M0S__mean",
+    "C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean",
+    "O__departure_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean",
+    "D__arrival_delayed__P0DT6H0M0S_P0DT1H0M0S__mean"
+  ],
+  "original": [
+    "MONTH",
+    "DAY_OF_WEEK",
+    "OP_UNIQUE_CARRIER",
+    "ORIGIN",
+    "DEST",
+    "CRS_DEP_TIME",
+    "DEP_TIME_BLK",
+    "CRS_ARR_TIME",
+    "ARR_TIME_BLK",
+    "CRS_ELAPSED_TIME",
+    "DISTANCE",
+    "DISTANCE_GROUP"
+  ],
+  "engineered": {
+    "O__departure_delayed__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "departure_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "O",
+      "family": "history",
+      "inputs": [
+        "DEP_DELAY"
+      ],
+      "keys": [
+        "ORIGIN"
+      ],
+      "signal": "departure_delayed",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "CO",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER",
+        "ORIGIN"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "O__taxi_out__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "O",
+      "family": "history",
+      "inputs": [
+        "TAXI_OUT"
+      ],
+      "keys": [
+        "ORIGIN"
+      ],
+      "signal": "taxi_out",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "D__taxi_in__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "D",
+      "family": "history",
+      "inputs": [
+        "TAXI_IN"
+      ],
+      "keys": [
+        "DEST"
+      ],
+      "signal": "taxi_in",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "CO",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER",
+        "ORIGIN"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "A_origin_from_airport",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "airport"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "CR",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER",
+        "ORIGIN",
+        "DEST"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "scheduled_speed": {
+      "availability": "scheduled inputs",
+      "family": "individual"
+    },
+    "AV__turnaround_deviation__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "AV",
+      "family": "history",
+      "inputs": [
+        "turnaround_deviation"
+      ],
+      "keys": [
+        "TAIL_NUM"
+      ],
+      "signal": "turnaround_deviation",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "airport_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "family": "relation",
+      "inputs": [
+        "A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean",
+        "G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean"
+      ],
+      "operator": "difference"
+    },
+    "R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "R_reverse",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "ORIGIN",
+        "DEST"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "CD",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER",
+        "DEST"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "R__delay_recovery_ratio__P1DT0H0M0S_P1DT0H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "R",
+      "family": "history",
+      "inputs": [
+        "DEP_DELAY",
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "ORIGIN",
+        "DEST"
+      ],
+      "signal": "delay_recovery_ratio",
+      "window_and_resolution": "P1DT0H0M0S_P1DT0H0M0S"
+    },
+    "C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "C",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P1DT0H0M0S_P0DT1H0M0S"
+    },
+    "O__departure_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "departure_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "O",
+      "family": "history",
+      "inputs": [
+        "DEP_DELAY"
+      ],
+      "keys": [
+        "ORIGIN"
+      ],
+      "signal": "departure_delay_severity",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "CD",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "OP_UNIQUE_CARRIER",
+        "DEST"
+      ],
+      "signal": "arrival_delay",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    },
+    "D__arrival_delayed__P0DT6H0M0S_P0DT1H0M0S__mean": {
+      "availability": "outcome_available",
+      "calculator": "mean",
+      "clock": "UTC",
+      "cutoff": "prediction_at",
+      "entity": "D",
+      "family": "history",
+      "inputs": [
+        "ARR_DELAY"
+      ],
+      "keys": [
+        "DEST"
+      ],
+      "signal": "arrival_delayed",
+      "window_and_resolution": "P0DT6H0M0S_P0DT1H0M0S"
+    }
+  },
+  "global_history": []
+}

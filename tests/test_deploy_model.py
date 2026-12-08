@@ -36,7 +36,7 @@ esac
     "docker": """#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
 if [[ "$*" == *'run --rm'* ]]; then
-  jq -n '{version:"4"}' > "$MODEL_DIR/nodrift/current.json"
+  jq -n '{version:"4"}' > "$MODEL_DIR/bundles/current.json"
 elif [[ "$*" == *'exec -T'* ]]; then
   fallback=0
   [[ ! -f "$STUB_DIR/smoke_fails" ]] || fallback=1
@@ -134,25 +134,25 @@ def test_bundle_switch_and_rollback(deployment, smoke_fails):
     info = json.loads(release.read_text())
     info["model_version"]["tags"] = [{"key": "bundle_sha256", "value": "a" * 64}]
     release.write_text(json.dumps(info))
-    (deployment.home / "smoke.json").write_text('{"instances":[{}]}')
-    with deployment.env_file.open("a") as config:
-        config.write("NODRIFT_SMOKE_REQUEST=smoke.json\n")
+    (deployment.models / "FAILED_VERSION").write_text("4\n")
     if smoke_fails:
         (deployment.stubs / "smoke_fails").touch()
-    result = deployment.run(check=False)
+    result = deployment.run("--after-image", "abc", check=False)
     assert result.returncode == int(smoke_fails), result.stderr
     assert any("--version 4" in call for call in deployment.docker_calls())
+    assert any("chown api 10001:10001 /app/bts" in call for call in deployment.docker_calls())
+    assert any("PeriodPredictor" in call and "2023-07-31" in call for call in deployment.docker_calls())
     assert deployment.model.read_text().strip() == "model-3"
     assert not (deployment.home / ".deploy-model.previous").exists()
     if smoke_fails:
         assert deployment.installed() == "3"
         assert deployment.installed("FAILED_VERSION") == "4"
-        assert "NODRIFT_CLASSIFY" not in deployment.env()
-        assert not (deployment.models / "nodrift/current.json").exists()
+        assert "PERIOD_CLASSIFY" not in deployment.env()
+        assert not (deployment.models / "bundles/current.json").exists()
     else:
         assert deployment.installed() == "4"
-        assert deployment.env()["NODRIFT_CLASSIFY"] == "1"
-        assert (deployment.models / "nodrift/current.json").exists()
+        assert deployment.env()["PERIOD_CLASSIFY"] == "1"
+        assert (deployment.models / "bundles/current.json").exists()
 
 
 def test_first_run_installs_the_champion(deployment):

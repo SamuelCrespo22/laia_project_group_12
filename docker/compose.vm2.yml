@@ -11,16 +11,16 @@ services:
       MODEL_PATH: /app/models/model.joblib
       MODEL_VERSION: ${MODEL_VERSION:-unknown}
       MODEL_NAME: ${REGISTERED_MODEL:-flight-delay-severity}
-      NODRIFT_MODEL_ROOT: ${NODRIFT_MODEL_ROOT:-}
-      NODRIFT_CLASSIFY: ${NODRIFT_CLASSIFY:-0}
-      NODRIFT_BTS_DIR: /app/bts
-      NODRIFT_CACHE_DIR: /app/cache/nodrift
+      PERIOD_MODEL_ROOT: ${PERIOD_MODEL_ROOT:-${NODRIFT_MODEL_ROOT:-}}
+      PERIOD_CLASSIFY: ${PERIOD_CLASSIFY:-${NODRIFT_CLASSIFY:-0}}
+      BTS_ARCHIVE_DIR: /app/bts
+      FEATURE_CACHE_DIR: /app/cache/features
       TRAFFIC_DIR: /app/logs/traffic
       REPORTS_DIR: /reports
     volumes:
       - ${MODEL_DIR:-/opt/flight-delay/models}:/app/models:ro
-      - ${NODRIFT_BTS_HOST_DIR:-/opt/flight-delay/bts}:/app/bts
-      - nodrift-cache:/app/cache/nodrift
+      - ${BTS_ARCHIVE_HOST_DIR:-${NODRIFT_BTS_HOST_DIR:-/opt/flight-delay/bts}}:/app/bts
+      - feature-cache:/app/cache/features
       # /classify and /labels traffic; must be writable by UID 10001
       - /opt/flight-delay/traffic:/app/logs/traffic
       # Monitoring reports, read for the /metrics gauges. Not /app/reports,
@@ -63,6 +63,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  nodrift-cache:
+  feature-cache:
+    name: ${FEATURE_CACHE_VOLUME:-flight-delay_nodrift-cache}
   prometheus-data:
   grafana-data:

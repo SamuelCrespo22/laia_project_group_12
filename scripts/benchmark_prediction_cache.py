@@ -7,7 +7,7 @@ from statistics import median
 import numpy as np
 import pandas as pd
 
-from scripts.evaluate_nodrift_months import (
+from scripts.evaluate_model_months import (
     atomic_json,
     classifier,
     month_end,

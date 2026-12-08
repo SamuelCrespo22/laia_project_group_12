@@ -168,7 +168,7 @@ def test_cd_installs_operational_files_and_restores_them_on_failure(
         assert (
             installer.read_bytes() == SCRIPT.with_name("deploy_model.sh").read_bytes()
         )
-        assert "NODRIFT_MODEL_ROOT" in compose.read_text()
+        assert "PERIOD_MODEL_ROOT" in compose.read_text()
     assert not (deployment["home"] / ".deploy-config.previous").exists()
 
 

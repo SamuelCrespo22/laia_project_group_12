@@ -1,36 +1,156 @@
-name: Manual Training
+name: Fixed configuration training on VM1
 
 on:
   workflow_dispatch:
     inputs:
-      experiment_name:
-        description: "Name of the training experiment"
-        required: false
-        default: "manual-training"
-      data_path:
-        description: "Optional data path or URI"
-        required: false
-        default: ""
+      profile:
+        description: smoke limits days per sampling block and validation; full uses all official data
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      smoke_days:
+        description: Days per sampling block and validation days of the smoke profile
+        type: string
+        default: "5"
+      promotion:
+        description: disabled skips the champion comparison; dry-run reports it; apply may move champion and deploy VM2
+        type: choice
+        options: [dry-run, disabled, apply]
+        default: dry-run
+
+permissions:
+  contents: read
 
 jobs:
   train:
-    name: Run training job
-    runs-on: [self-hosted, linux]
-
+    # Applying promotion is reserved for main; validation runs may use any branch.
+    if: github.ref == 'refs/heads/main' || inputs.promotion != 'apply'
+    runs-on: [self-hosted, linux, vm1]
+    timeout-minutes: 360
+    concurrency:
+      group: flight-delay-vm1-training
+      cancel-in-progress: false
+    outputs:
+      promoted: ${{ steps.result.outputs.promoted }}
+    env:
+      MLFLOW_TRACKING_URI: http://10.17.0.175:5000
+      REGISTERED_MODEL: flight-delay-severity
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Verify LFS objects
+        run: git lfs fsck
       - name: Build training image
+        run: docker build -f docker/Dockerfile.train -t training:${{ github.sha }} .
+      - name: Read configured resource limits
         run: |
-          docker build \
-            -f docker/Dockerfile.train \
-            -t training:${{ github.sha }} \
-            .
+          docker run --rm --entrypoint python training:${{ github.sha }} -c '
+          import yaml
+          c = yaml.safe_load(open("configs/config.yaml"))["training"]["fixed"]
+          for key in ("threads", "container_memory_mb", "host_reserve_mb"):
+              print(key.upper() + "=" + str(c[key]))
+          ' >> "$GITHUB_ENV"
+          echo "WORK=$RUNNER_TEMP/fixed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - name: Check host memory reserve and record the starting state
+        run: |
+          set -euo pipefail
+          available=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+          test "$available" -ge "$((CONTAINER_MEMORY_MB + HOST_RESERVE_MB))" || {
+            echo "Insufficient available RAM for the configured training limit and MLflow reserve"
+            exit 1
+          }
+          curl -fsS --max-time 10 "$MLFLOW_TRACKING_URI/health"
+          mkdir -p "$WORK/processed" "$WORK/models" "$WORK/evidence"
+          model_alias() {
+            curl -fsSG --max-time 15 "$MLFLOW_TRACKING_URI/api/2.0/mlflow/registered-models/alias" \
+              --data-urlencode "name=$REGISTERED_MODEL" --data-urlencode "alias=$1" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["model_version"]["version"])' \
+              || echo none
+          }
+          echo "CHAMPION_BEFORE=$(model_alias champion)" >> "$GITHUB_ENV"
+          {
+            echo "host=$(hostname) cpus=$(nproc)"
+            grep -E 'MemTotal|MemAvailable' /proc/meminfo
+            docker image inspect training:${{ github.sha }} --format 'image_bytes={{.Size}}'
+            df -h "$RUNNER_TEMP" | tail -1
+            echo "champion_before=$(model_alias champion) staging_before=$(model_alias staging)"
+          } | tee "$WORK/evidence/host-start.txt"
+      - name: Run one fixed training and external evaluation
+        env:
+          PROFILE: ${{ inputs.profile }}
+          SMOKE_DAYS: ${{ inputs.smoke_days }}
+          PROMOTION: ${{ inputs.promotion }}
+        run: |
+          set -euo pipefail
+          # Host-side sampler: available RAM, container memory and MLflow health.
+          (
+            while sleep 15; do
+              printf '%s mem_available_kb=%s container=%s mlflow=%s\n' "$(date -u +%FT%TZ)" \
+                "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" \
+                "$(docker stats --no-stream --format '{{.MemUsage}}' fixed-training-$GITHUB_RUN_ID 2>/dev/null || echo -)" \
+                "$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$MLFLOW_TRACKING_URI/health" || echo down)"
+            done
+          ) > "$WORK/evidence/host-samples.log" &
+          sampler=$!
+          trap 'kill $sampler 2>/dev/null || true' EXIT
+          timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
+          "${timer[@]}" docker run --rm --name "fixed-training-$GITHUB_RUN_ID" \
+            --user "$(id -u):$(id -g)" \
+            --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
+            --memory-swap "${CONTAINER_MEMORY_MB}m" \
+            -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -v "$PWD/data/raw:/app/data/raw:ro" \
+            -v "$WORK/processed:/app/data/processed" \
+            -v "$WORK/models:/app/models" \
+            training:${{ github.sha }} python -m src.models.train --mode fixed \
+            --config configs/config.yaml --output-dir models/candidate \
+            --profile "$PROFILE" --smoke-days "$SMOKE_DAYS" --promotion "$PROMOTION" \
+            2> >(tee "$WORK/evidence/training-stderr.log" >&2)
+          echo "REPORT=$WORK/models/candidate/report.json" >> "$GITHUB_ENV"
+      - name: Read promotion outcome
+        id: result
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os
+          r = json.load(open(os.environ["REPORT"]))
+          g, v = r["registry"], r["validation"]
+          print(f"profile={r['profile']} promotion={g['promotion_mode']}")
+          print(f"run_id={g['run_id']} version={g['version']} alias={g['alias']}")
+          print(f"macro_f1={v['macro_f1']:.6f} dummy={v['dummy_macro_f1']:.6f} support={v['support']}")
+          print(f"comparison={json.dumps(g.get('comparison'))}")
+          print(f"verification={json.dumps(g.get('verification'))}")
+          print(f"resources={json.dumps(r['resources'])}")
+          PY
+          python3 -c 'import json,os; r=json.load(open(os.environ["REPORT"])); print("promoted="+str(r["registry"]["promoted"]).lower())' >> "$GITHUB_OUTPUT"
+      - name: Confirm champion is unchanged unless promotion was applied
+        if: inputs.promotion != 'apply'
+        run: |
+          after=$(curl -fsSG --max-time 15 "$MLFLOW_TRACKING_URI/api/2.0/mlflow/registered-models/alias" \
+            --data-urlencode "name=$REGISTERED_MODEL" --data-urlencode "alias=champion" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["model_version"]["version"])' || echo none)
+          echo "champion_before=$CHAMPION_BEFORE champion_after=$after" | tee -a "$WORK/evidence/host-start.txt" "$GITHUB_STEP_SUMMARY"
+          test "$after" = "$CHAMPION_BEFORE"
+      - name: Publish resource and evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixed-training-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.WORK }}/models/candidate/*.json
+            ${{ env.WORK }}/evidence/
 
-      - name: Run training container
-        run: |
-          docker run --rm \
-            -e EXPERIMENT_NAME="${{ github.event.inputs.experiment_name }}" \
-            -e DATA_PATH="${{ github.event.inputs.data_path }}" \
-            training:${{ github.sha }}
+  deploy:
+    needs: train
+    # Deployment only follows an applied promotion on main; dry-run never deploys.
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.promotion == 'apply' &&
+      needs.train.outputs.promoted == 'true'
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 30
+    concurrency:
+      group: flight-delay-vm2-deployment
+      cancel-in-progress: false
+    steps:
+      - name: Install promoted champion with feature smoke test and rollback
+        run: bash "${DEPLOY_DIR:-/home/mlops/flight-delay}/deploy_model.sh"

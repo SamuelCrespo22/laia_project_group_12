@@ -113,3 +113,96 @@ def evaluate(labels, predictions, probabilities, class_order, metadata=None):
                     y[mask], pred[mask], proba[mask], classes
                 )
     return result
+
+
+def evaluate_bundle(
+    bundle, source, validation, period, *, batch_size, threads, max_days=None
+):
+    """Replay the official validation through ``bundle``; ``max_days`` keeps the
+    first days only (smoke runs). The population hash identifies the rows scored."""
+    import hashlib
+    import json
+
+    import joblib
+    import pandas as pd
+
+    from src.data.preprocessor import CLASSES
+    from src.features.replay import FrozenTransform, Replay, labelled_day
+    from src.features.temporal_audit import month_end
+    from src.models.dataset import eligible_training_days
+
+    def read_json(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    manifest = read_json(bundle / "manifest.json")
+    if pd.Timestamp(manifest["rate_freeze_at"]).tz_convert(None) > pd.Timestamp(
+        period["start"]
+    ):
+        raise ValueError("Bundle training cutoff overlaps evaluation")
+    replay = Replay.from_package(source, bundle, future_block_end=month_end)
+    transform = FrozenTransform.from_package(bundle)
+    model = joblib.load(bundle / "model.joblib")
+    model.named_steps["model"].set_params(device="cpu", n_jobs=threads)
+    counts = EvaluationAccumulator(CLASSES)
+    dummy = EvaluationAccumulator(CLASSES)
+    class_counts = np.asarray(read_json(bundle / "transform.json")["class_counts"])
+    prior = class_counts / class_counts.sum()
+    population = hashlib.sha256()
+    days = eligible_training_days(validation, batch_size)
+    if max_days is not None:
+        days = days[:max_days]
+    order = np.asarray(CLASSES)
+    for day in days:
+        if not pd.Timestamp(period["start"]) <= day < pd.Timestamp(period["end"]):
+            raise ValueError("Validation contains rows outside the official window")
+        frame = labelled_day(replay, day)
+        population.update(str(day.date()).encode())
+        population.update(frame.raw_position.to_numpy(dtype="<i8").tobytes())
+        population.update(frame.delay_severity.to_numpy(dtype="i1").tobytes())
+        for start in range(0, len(frame), batch_size):
+            block = frame.iloc[start : start + batch_size]
+            matrix = transform.matrix(block)
+            proba = model.predict_proba(matrix).astype(np.float64)
+            proba /= proba.sum(axis=1, keepdims=True)
+            labels = order[block.delay_severity.to_numpy()]
+            counts.update(labels, order[proba.argmax(axis=1)], proba)
+            dummy.update(
+                labels,
+                np.repeat(CLASSES[int(prior.argmax())], len(block)),
+                np.broadcast_to(prior, proba.shape),
+            )
+    return {
+        **counts.result(),
+        "dummy_macro_f1": dummy.result()["macro_f1"],
+        "population_sha256": population.hexdigest(),
+    }
+
+
+def evaluate_precomputed(model, fold, names, device):
+    from sklearn.metrics import roc_auc_score
+
+    from src.data.preprocessor import CLASSES
+    from src.models.resources import measure
+
+    accumulator = EvaluationAccumulator(CLASSES)
+    order = np.asarray(CLASSES)
+    scores, labels = ([], [])
+    with measure(device) as resources:
+        for X, y in fold.stream(names, training=False):
+            probabilities = model.predict_proba(X).astype(np.float64)
+            probabilities /= probabilities.sum(axis=1, keepdims=True)
+            accumulator.update(
+                order[y], order[probabilities.argmax(axis=1)], probabilities
+            )
+            scores.append(probabilities.astype(np.float32))
+            labels.append(y)
+        p, y = (np.concatenate(scores), np.concatenate(labels))
+        metrics = accumulator.result()
+        metrics["macro_roc_auc_ovr"] = (
+            float(
+                roc_auc_score(y, p, labels=np.arange(len(CLASSES)), multi_class="ovr")
+            )
+            if len(np.unique(y)) == len(CLASSES)
+            else None
+        )
+    return (metrics, resources)

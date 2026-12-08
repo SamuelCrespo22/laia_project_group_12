@@ -465,6 +465,18 @@ experimental entrypoints remain supported:
 
 The joint study preserves its original two development folds and remaining-fold
 assessment, TPE sampler, seeded search, reference checks and SQLite persistence.
+
+Both Optuna searches (temporal step 8 and the joint study) run through one loop,
+`src.models.search.optimize`. Their spaces are declared under `search_spaces` in
+configs/experimental_optimization.yaml: a dotted path into the candidate
+(`xgb.max_depth`, `k`, `windows`) maps to an `int`, `float` or `categorical`
+distribution, with optional `step` and `log`. A string bound such as
+`window_limit` is supplied by the caller. Each trial suggests the YAML families,
+evaluates the resulting candidate through `factory.fit_precomputed` and
+`evaluation.evaluate_precomputed`, and stores it as the `configuration` user
+attribute that refit reads. With the same seed, the YAML spaces reproduce the
+original hard-coded samples trial by trial (tests/test_training.py). Interrupted
+trials are marked failed and the study resumes from SQLite.
 Original notebooks LAIA_Progressive5.ipynb, LAIA_Optuna_Joint.ipynb and
 LAIA_Final_Refit.ipynb remain available. The original ZIP snapshots remain intact.
 
@@ -494,7 +506,7 @@ each mode only when that mode runs:
 | Package | Contents | Used by |
 | --- | --- | --- |
 | `src/models` | dataset, coreset, factory, transformers, evaluation, artifacts, tracking, resources | every mode |
-| `src/models` | experiments (temporal CV), search (ablations and staged A/B/C search) | baseline, ablations, sequential |
+| `src/models` | experiments (temporal CV), search (ablations, staged A/B/C search, Optuna loop) | baseline, ablations, sequential, experimental |
 | `src/models/experimental` | temporal (Colab preparation and baselines), rankings, joint_search (Optuna), refit | experimental only |
 
 Fixed retraining never imports `src.models.experimental`; a test enforces it.

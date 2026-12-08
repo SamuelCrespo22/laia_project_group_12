@@ -346,6 +346,7 @@ class TemporalExperiment:
                 "max_xgboost_threads",
                 "worker_ram_gib",
                 "preparation_workers",
+                "search_spaces",
             }
         }
         resume_preparation_compatible(
@@ -897,39 +898,26 @@ class TemporalExperiment:
     def optuna(self, best, evaluate_candidate, workers, threads):
         import optuna
 
-        study = optuna.create_study(
-            direction="maximize",
-            sampler=optuna.samplers.TPESampler(seed=self.cfg["seed"]),
-        )
+        from src.models.search import optimize
+
         results = [evaluate_candidate(best)]
-        while len(study.trials) < self.cfg["optuna_trials"]:
-            count = min(
-                self.cfg["optuna_batch_size"],
-                self.cfg["optuna_trials"] - len(study.trials),
-            )
-            trials = [study.ask() for _ in range(count)]
-            candidates = []
-            for trial in trials:
-                params = {
-                    "max_depth": trial.suggest_int("max_depth", 3, 10),
-                    "learning_rate": trial.suggest_float(
-                        "learning_rate", 0.02, 0.3, log=True
-                    ),
-                    "n_estimators": trial.suggest_int("n_estimators", 75, 400, step=25),
-                    "min_child_weight": trial.suggest_float(
-                        "min_child_weight", 1, 16, log=True
-                    ),
-                    "subsample": trial.suggest_float("subsample", 0.65, 1.0),
-                    "colsample_bytree": trial.suggest_float(
-                        "colsample_bytree", 0.65, 1.0
-                    ),
-                    "reg_lambda": trial.suggest_float("reg_lambda", 0.1, 20, log=True),
-                }
-                candidates.append({**best, "xgb": params})
+
+        def evaluate(trials, candidates):
             completed = parallel(candidates, evaluate_candidate, workers, threads)
-            for trial, result in zip(trials, completed):
-                study.tell(trial, result["metrics"]["macro_f1"])
-                results.append(result)
+            results.extend(completed)
+            return [result["metrics"]["macro_f1"] for result in completed]
+
+        optimize(
+            optuna.create_study(
+                direction="maximize",
+                sampler=optuna.samplers.TPESampler(seed=self.cfg["seed"]),
+            ),
+            self.cfg["search_spaces"]["hyperparameters"],
+            best,
+            evaluate,
+            self.cfg["optuna_trials"],
+            batch=self.cfg["optuna_batch_size"],
+        )
         return results
 
     def run(self, stop, indices=None, *, step_only=False):

@@ -1,4 +1,4 @@
-"""YAML search spaces and staged native GridSearchCV on training folds."""
+"""YAML search spaces: staged GridSearchCV and the single Optuna loop."""
 
 import copy
 
@@ -250,3 +250,84 @@ def sequential(reference, settings, preprocessing, X, y, folds, seed, threads, r
             raise ValueError(f"No valid search candidates for stage {stage}")
         current, chosen_score = min(evaluations, key=lambda item: rank(item[1]))
     return current, chosen_score
+
+
+def suggest(trial, space, base, context=None):
+    """Translate a YAML space (dotted path -> distribution) into one candidate.
+
+    The Optuna parameter is the last path segment, so stored studies keep their
+    names. A nested family (e.g. ``xgb``) is rebuilt from the space, never merged
+    with the base. String bounds or choices are resolved from ``context``; a
+    callable there receives the candidate suggested so far.
+    """
+    context = context or {}
+    candidate = copy.deepcopy(base)
+    for parent in {path.split(".")[0] for path in space if "." in path}:
+        candidate[parent] = {}
+
+    def resolve(value):
+        if not isinstance(value, str):
+            return value
+        value = context[value]
+        return value(candidate) if callable(value) else value
+
+    for path, spec in space.items():
+        name = path.rsplit(".", 1)[-1]
+        kind = spec["type"]
+        if kind == "categorical":
+            value = trial.suggest_categorical(name, list(resolve(spec["choices"])))
+        elif kind in ("int", "float"):
+            options = {k: spec[k] for k in ("step", "log") if k in spec}
+            value = getattr(trial, "suggest_" + kind)(
+                name, resolve(spec["low"]), resolve(spec["high"]), **options
+            )
+        else:
+            raise ValueError(f"Unknown distribution for {path}: {kind}")
+        *parents, last = path.split(".")
+        target = candidate
+        for key in parents:
+            target = target.setdefault(key, {})
+        target[last] = value
+    return candidate
+
+
+def optimize(
+    study, space, base, evaluate, trials, *, context=None, batch=1, enqueue_base=False
+):
+    """Run ``trials`` completed Optuna trials over ``base`` (resumable).
+
+    ``evaluate(trials, candidates)`` scores one batch and returns one value per
+    candidate. With ``enqueue_base`` the base itself is the first trial
+    (marked ``reference``) and is evaluated as is.
+    """
+    import optuna
+
+    states = optuna.trial.TrialState
+    for stale in study.get_trials(states=(states.RUNNING,)):
+        study.tell(stale.number, state=states.FAIL)
+    if enqueue_base and not any(
+        t.user_attrs.get("reference")
+        for t in study.get_trials(states=(states.COMPLETE, states.WAITING))
+    ):
+        study.enqueue_trial({}, user_attrs={"reference": True})
+    while (done := len(study.get_trials(states=(states.COMPLETE,)))) < trials:
+        asked = [study.ask() for _ in range(min(batch, trials - done))]
+        candidates = [
+            (
+                copy.deepcopy(base)
+                if trial.user_attrs.get("reference")
+                else suggest(trial, space, base, context)
+            )
+            for trial in asked
+        ]
+        for trial, candidate in zip(asked, candidates):
+            trial.set_user_attr("configuration", candidate)
+        try:
+            values = evaluate(asked, candidates)
+        except BaseException:
+            for trial in asked:
+                study.tell(trial, state=states.FAIL)
+            raise
+        for trial, value in zip(asked, values):
+            study.tell(trial, value)
+    return study

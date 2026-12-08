@@ -1358,18 +1358,13 @@ def test_original_colab_algorithms_preserved():
             "temporal_plan",
         )
     with zipfile.ZipFile(overlay) as archive:
-        for role in ("joint", "refit"):
-            name = sources[role]
-            assert normalized_function(
-                archive.read(name), "run"
-            ) == normalized_function(
-                Path(
-                    "src/models/experimental/joint_search.py"
-                    if role == "joint"
-                    else "src/models/experimental/refit.py"
-                ).read_text(),
-                "run_joint_search" if role == "joint" else "run_refit",
-            )
+        # The joint search now runs through src.models.search.optimize; its
+        # space is YAML and is checked by test_joint_search_space_matches_colab.
+        assert normalized_function(
+            archive.read(sources["refit"]), "run"
+        ) == normalized_function(
+            Path("src/models/experimental/refit.py").read_text(), "run_refit"
+        )
         assert normalized_function(
             archive.read(sources["progressive"]), "fit"
         ) == normalized_function(
@@ -1485,3 +1480,163 @@ def test_fixed_training_does_not_load_experimental_or_script_code():
         [sys.executable, "-c", probe], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _original_joint_search(trial, options):
+    """Hard-coded Colab space, kept here only to prove the YAML reproduces it."""
+    window_set = trial.suggest_categorical("windows", list(options))
+    return {
+        "k": trial.suggest_int("k", 5, options[window_set]),
+        "windows": window_set,
+        "class_weight": trial.suggest_categorical(
+            "class_weight", ["uniform", "balanced"]
+        ),
+        "xgb": {
+            "n_estimators": trial.suggest_int("n_estimators", 200, 1500),
+            "max_depth": trial.suggest_int("max_depth", 3, 10),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+            "min_child_weight": trial.suggest_float("min_child_weight", 1, 30),
+            "subsample": trial.suggest_float("subsample", 0.6, 1),
+            "colsample_bytree": trial.suggest_float("colsample_bytree", 0.6, 1),
+            "gamma": trial.suggest_float("gamma", 0, 5),
+            "reg_alpha": trial.suggest_float("reg_alpha", 1e-05, 10, log=True),
+            "reg_lambda": trial.suggest_float("reg_lambda", 1e-05, 10, log=True),
+        },
+    }
+
+
+def _original_hyperparameters(trial):
+    return {
+        "max_depth": trial.suggest_int("max_depth", 3, 10),
+        "learning_rate": trial.suggest_float("learning_rate", 0.02, 0.3, log=True),
+        "n_estimators": trial.suggest_int("n_estimators", 75, 400, step=25),
+        "min_child_weight": trial.suggest_float("min_child_weight", 1, 16, log=True),
+        "subsample": trial.suggest_float("subsample", 0.65, 1.0),
+        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.65, 1.0),
+        "reg_lambda": trial.suggest_float("reg_lambda", 0.1, 20, log=True),
+    }
+
+
+def _score(candidate):
+    xgb = candidate["xgb"]
+    return xgb["max_depth"] / 10 + xgb["subsample"] + candidate.get("k", 0) / 1000
+
+
+def test_yaml_search_spaces_reproduce_original_optuna_sampling():
+    optuna = pytest.importorskip("optuna")
+    from src.models.search import optimize
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    spaces = yaml.safe_load(Path("configs/experimental_optimization.yaml").read_text())[
+        "search_spaces"
+    ]
+    options = {"1h": 30, "1h+6h": 60, "6h": 12}
+    reference = {
+        "k": 200,
+        "windows": "1h+6h",
+        "class_weight": "uniform",
+        "xgb": {"max_depth": 6, "subsample": 1.0, "extra": 1},
+    }
+
+    def sampler():
+        return optuna.samplers.TPESampler(seed=42)
+
+    # Joint search: the original enqueued reference trial, then TPE trials.
+    original = optuna.create_study(direction="maximize", sampler=sampler())
+    original.enqueue_trial({}, user_attrs={"reference": True})
+    expected = []
+
+    def objective(trial):
+        if trial.user_attrs.get("reference"):
+            candidate = reference
+        else:
+            candidate = _original_joint_search(trial, options)
+        expected.append(candidate)
+        return _score(candidate)
+
+    original.optimize(objective, n_trials=14)
+    actual = []
+
+    def evaluate(trials, candidates):
+        actual.extend(candidates)
+        return [_score(c) for c in candidates]
+
+    study = optimize(
+        optuna.create_study(direction="maximize", sampler=sampler()),
+        spaces["joint"],
+        reference,
+        evaluate,
+        14,
+        context={
+            "window_sets": list(options),
+            "window_limit": lambda candidate: options[candidate["windows"]],
+        },
+        enqueue_base=True,
+    )
+    assert actual == expected
+    assert [list(c) for c in actual] == [list(c) for c in expected]
+    assert study.trials[0].user_attrs["configuration"] == reference
+    assert "extra" not in actual[1]["xgb"]
+
+    # Temporal step 8: batches asked together, xgb replaced on the winner.
+    original = optuna.create_study(direction="maximize", sampler=sampler())
+    best = {"k": 25, "class_weight": "balanced", "xgb": {"max_depth": 4}}
+    expected = []
+    while len(original.trials) < 11:
+        asked = [original.ask() for _ in range(min(4, 11 - len(original.trials)))]
+        batch = [{**best, "xgb": _original_hyperparameters(t)} for t in asked]
+        expected.extend(batch)
+        for trial, candidate in zip(asked, batch):
+            original.tell(trial, _score(candidate))
+    actual = []
+    optimize(
+        optuna.create_study(direction="maximize", sampler=sampler()),
+        spaces["hyperparameters"],
+        best,
+        evaluate,
+        11,
+        batch=4,
+    )
+    assert actual == expected
+
+
+def test_optimize_resumes_a_stored_study_and_fails_broken_trials(tmp_path):
+    optuna = pytest.importorskip("optuna")
+    from src.models.search import optimize
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    space = {"xgb.max_depth": {"type": "int", "low": 2, "high": 4}}
+    base = {"k": 3, "xgb": {"max_depth": 6}}
+    storage = f"sqlite:///{(tmp_path / 'study.sqlite3').as_posix()}"
+
+    def study():
+        return optuna.create_study(
+            study_name="s",
+            storage=storage,
+            direction="maximize",
+            load_if_exists=True,
+            sampler=optuna.samplers.TPESampler(seed=1),
+        )
+
+    def evaluate(trials, candidates):
+        return [c["xgb"]["max_depth"] for c in candidates]
+
+    def broken(trials, candidates):
+        raise RuntimeError("fold failed")
+
+    optimize(study(), space, base, evaluate, 2, enqueue_base=True)
+    with pytest.raises(RuntimeError, match="fold failed"):
+        optimize(study(), space, base, broken, 4, enqueue_base=True)
+    resumed = optimize(study(), space, base, evaluate, 4, enqueue_base=True)
+    states = optuna.trial.TrialState
+    complete = resumed.get_trials(states=(states.COMPLETE,))
+    assert len(complete) == 4
+    assert len(resumed.get_trials(states=(states.FAIL,))) == 1
+    assert [t.user_attrs.get("reference", False) for t in complete] == [
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert complete[0].value == 6
+    assert all(2 <= t.params["max_depth"] <= 4 for t in complete[1:])

@@ -17,3 +17,30 @@ combined_limit: 6
 deployment_limit: 6
 
 study_name: flight-delay-joint-search
+
+# Optuna search spaces (src/models/search.py::suggest): dotted path into the
+# candidate -> distribution, suggested in this order. A string bound or choice
+# is resolved by the caller: window_sets / window_limit come from the feature
+# windows that every fold can supply.
+search_spaces:
+  hyperparameters:  # temporal step 8, applied to the step-7 winner
+    xgb.max_depth: {type: int, low: 3, high: 10}
+    xgb.learning_rate: {type: float, low: 0.02, high: 0.3, log: true}
+    xgb.n_estimators: {type: int, low: 75, high: 400, step: 25}
+    xgb.min_child_weight: {type: float, low: 1, high: 16, log: true}
+    xgb.subsample: {type: float, low: 0.65, high: 1.0}
+    xgb.colsample_bytree: {type: float, low: 0.65, high: 1.0}
+    xgb.reg_lambda: {type: float, low: 0.1, high: 20, log: true}
+  joint:  # optimize stage: feature windows, top-k and XGBoost together
+    windows: {type: categorical, choices: window_sets}
+    k: {type: int, low: 5, high: window_limit}
+    class_weight: {type: categorical, choices: [uniform, balanced]}
+    xgb.n_estimators: {type: int, low: 200, high: 1500}
+    xgb.max_depth: {type: int, low: 3, high: 10}
+    xgb.learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+    xgb.min_child_weight: {type: float, low: 1, high: 30}
+    xgb.subsample: {type: float, low: 0.6, high: 1}
+    xgb.colsample_bytree: {type: float, low: 0.6, high: 1}
+    xgb.gamma: {type: float, low: 0, high: 5}
+    xgb.reg_alpha: {type: float, low: 0.00001, high: 10, log: true}
+    xgb.reg_lambda: {type: float, low: 0.00001, high: 10, log: true}

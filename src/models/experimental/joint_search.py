@@ -19,6 +19,7 @@ from src.features.selection_dataset import prepare_days, prepare_months
 from src.models import artifacts
 from src.models.artifacts import read_json, resume_json
 from src.models.experimental.rankings import ranked
+from src.models.search import optimize
 
 EXPECTED = {1: 0.577839, 2: 0.554438}
 
@@ -214,28 +215,6 @@ def window_options(folds, available):
         for size in range(1, len(available) + 1)
         for group in combinations(available, size)
         if all((len(fold.eligible(set(group))) >= 5 for fold in folds))
-    }
-
-
-def search(trial, options):
-    window_set = trial.suggest_categorical("windows", list(options))
-    return {
-        "k": trial.suggest_int("k", 5, options[window_set]),
-        "windows": window_set,
-        "class_weight": trial.suggest_categorical(
-            "class_weight", ["uniform", "balanced"]
-        ),
-        "xgb": {
-            "n_estimators": trial.suggest_int("n_estimators", 200, 1500),
-            "max_depth": trial.suggest_int("max_depth", 3, 10),
-            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
-            "min_child_weight": trial.suggest_float("min_child_weight", 1, 30),
-            "subsample": trial.suggest_float("subsample", 0.6, 1),
-            "colsample_bytree": trial.suggest_float("colsample_bytree", 0.6, 1),
-            "gamma": trial.suggest_float("gamma", 0, 5),
-            "reg_alpha": trial.suggest_float("reg_alpha", 1e-05, 10, log=True),
-            "reg_lambda": trial.suggest_float("reg_lambda", 1e-05, 10, log=True),
-        },
     }
 
 
@@ -614,30 +593,8 @@ def run_joint_search(args):
             "evaluation": timing,
         }
 
-    states = optuna.trial.TrialState
-    for trial in study.get_trials(states=(states.RUNNING,)):
-        study.tell(trial.number, state=states.FAIL)
-    if not any(
-        (
-            t.user_attrs.get("reference")
-            and t.state in (states.COMPLETE, states.WAITING)
-            for t in study.trials
-        )
-    ):
-        study.enqueue_trial(
-            {
-                "k": 200,
-                "windows": reference["windows"],
-                "class_weight": "uniform",
-                **reference_xgb,
-            },
-            user_attrs={"reference": True},
-        )
-
-    def objective(trial):
-        is_reference = trial.user_attrs.get("reference", False)
-        params = reference if is_reference else search(trial, options)
-        trial.set_user_attr("configuration", params)
+    def evaluate(trials, candidates):
+        (trial,), (params,) = trials, candidates
         results = []
         for fold in folds:
             result = assess(fold, params)
@@ -648,27 +605,28 @@ def run_joint_search(args):
                 flush=True,
             )
         value = float(np.mean([row["metrics"]["macro_f1"] for row in results]))
-        if is_reference and any(
-            (
-                abs(row["metrics"]["macro_f1"] - EXPECTED[row["fold"]]) > 0.001
-                for row in results
-            )
+        if trial.user_attrs.get("reference") and any(
+            abs(row["metrics"]["macro_f1"] - EXPECTED[row["fold"]]) > 0.001
+            for row in results
         ):
             raise ValueError(
                 f"Total Gain Top 200 não reproduz as referências {EXPECTED}. Média obtida: {value:.6f}."
             )
-        return value
+        return [value]
 
-    if not any(
-        (
-            t.user_attrs.get("reference")
-            for t in study.get_trials(states=(states.COMPLETE,))
-        )
-    ):
-        study.optimize(objective, n_trials=1)
-    completed = len(study.get_trials(states=(states.COMPLETE,)))
-    if completed < args.trials:
-        study.optimize(objective, n_trials=args.trials - completed)
+    optimize(
+        study,
+        config["search_spaces"]["joint"],
+        reference,
+        evaluate,
+        args.trials,
+        context={
+            "window_sets": list(options),
+            "window_limit": lambda candidate: options[candidate["windows"]],
+        },
+        enqueue_base=True,
+    )
+    states = optuna.trial.TrialState
     best = study.best_trial
     initial = next(
         (

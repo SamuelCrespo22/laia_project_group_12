@@ -238,6 +238,14 @@ serving:
   host: "0.0.0.0"
   port: 8000
 
+continuous_training:
+  # Labelled live rounds, the retraining data of Issue 5.2
+  # (python -m src.data.rounds). Only live traffic keeps its inputs.
+  rounds:
+    mode: live
+    output_path: "data/rounds/labelled_rounds.parquet"
+    manifest_path: "data/rounds/labelled_rounds.manifest.json"
+
 monitoring:
   # Delayed-label evaluation (python -m src.monitoring.performance).
   performance:

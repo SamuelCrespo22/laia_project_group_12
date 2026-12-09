@@ -1,7 +1,4 @@
 self-hosted-runner:
   labels:
-    - vm2
-
-self-hosted-runner:
-  labels:
     - vm1
+    - vm2

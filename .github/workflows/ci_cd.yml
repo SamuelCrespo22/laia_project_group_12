@@ -1,32 +1,70 @@
-
-name: Docker CI
+name: CI/CD
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "docker/**"
-      - "src/**"
-      - "configs/**"
-      - "tests/test_docker_packaging.py"
-      - ".dockerignore"
-      - ".github/workflows/docker-ci.yml"
-
   pull_request:
-    branches:
-      - main
-    paths:
-      - "docker/**"
-      - "src/**"
-      - "configs/**"
-      - "tests/test_docker_packaging.py"
-      - ".dockerignore"
-      - ".github/workflows/docker-ci.yml"
+
+permissions:
+  contents: read
 
 jobs:
+  lint-and-test:
+    name: lint-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      # Validate GitHub Actions workflow syntax and expressions.
+      - name: Validate CD workflow with actionlint
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            -w /repo \
+            rhysd/actionlint:latest \
+            -config-file .github/actionlint.yaml \
+            .github/workflows/ci_cd.yml \
+            .github/workflows/training.yml
+
+      - name: Run flake8
+        run: |
+          flake8 .
+
+      - name: Check formatting with black
+        run: |
+          black --check .
+
+      - name: Check import order with isort
+        run: |
+          isort --check-only .
+
+      - name: Run tests with coverage
+        run: |
+          pytest --cov=. --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+
   docker-integration:
-    name: Docker Build and Integration Tests
+    name: docker-integration
+    needs: lint-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -80,7 +118,8 @@ jobs:
 
       - name: Wait for API health
         run: |
-          for i in $(seq 1 30); do
+          for attempt in $(seq 1 30); do
+            echo "Waiting for API health, attempt ${attempt}/30"
             if curl --fail --silent http://localhost:8000/health; then
               echo "API health check passed"
               exit 0
@@ -101,7 +140,8 @@ jobs:
       - name: Check that Prometheus scrapes the API
         run: |
           query='http://localhost:9090/api/v1/query?query=flight_delay_predictions_total'
-          for i in $(seq 1 30); do
+          for attempt in $(seq 1 30); do
+            echo "Checking Prometheus scrape, attempt ${attempt}/30"
             if curl --fail --silent "$query" | grep -q '"__name__":"flight_delay_predictions_total"'; then
               echo "Prometheus scrapes the API"
               exit 0
@@ -114,21 +154,34 @@ jobs:
 
       - name: Check Grafana provisioning
         run: |
-          for i in $(seq 1 30); do
+          grafana_ready=false
+
+          for attempt in $(seq 1 30); do
+            echo "Waiting for Grafana, attempt ${attempt}/30"
             if curl --fail --silent http://localhost:3000/api/health; then
+              grafana_ready=true
               break
             fi
             sleep 2
           done
+
+          if [ "$grafana_ready" != "true" ]; then
+            echo "Grafana did not become healthy"
+            exit 1
+          fi
+
           curl --fail --silent -u admin:admin \
             http://localhost:3000/api/datasources/uid/prometheus/health
+
           curl --fail --silent -u admin:admin \
             http://localhost:3000/api/dashboards/uid/flight-delay-api > /dev/null
+
           echo "Grafana has the Prometheus data source and the API dashboard"
 
       - name: Wait for MLflow
         run: |
-          for i in $(seq 1 30); do
+          for attempt in $(seq 1 30); do
+            echo "Waiting for MLflow, attempt ${attempt}/30"
             if curl --fail --silent http://localhost:5000/; then
               echo "MLflow is responding"
               exit 0
@@ -171,3 +224,85 @@ jobs:
         if: always()
         run: |
           docker compose -f docker/docker-compose.yml down
+
+  publish-image:
+    name: publish-image
+    needs: docker-integration
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set lowercase image name
+        run: |
+          echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}-serving" >> "$GITHUB_ENV"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push serving image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  deploy-vm2:
+    name: deploy-vm2
+    needs: publish-image
+    runs-on: [self-hosted, linux, vm2]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: flight-delay-vm2-deployment
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate deployment scripts
+        run: |
+          bash -n scripts/deploy_vm2.sh
+          bash -n scripts/deploy_model.sh
+
+      # First check: skip deployment if the commit is no longer
+      # the latest commit on main.
+      - name: Check that this commit is still the head of main
+        id: head
+        run: |
+          git fetch --quiet origin main
+          if [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "A newer commit is on main; skipping this deployment"
+          fi
+
+      # Second check is performed inside deploy_vm2.sh,
+      # immediately before modifying the deployed image.
+      - name: Deploy API to VM2
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          VERIFY_MAIN_HEAD: "true"
+          INSTALL_DEPLOY_CONFIG: "1"
+        run: |
+          bash scripts/deploy_vm2.sh "$IMAGE_TAG"

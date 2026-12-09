@@ -455,10 +455,33 @@ Stage reports measure elapsed seconds and sampled Python-process peak RSS.
 The whole-run measure includes preparation, fitting and evaluation. It does not
 measure the Docker build or all cgroup memory. A VM1 acceptance execution must
 also record host/cgroup peak, image size, disk usage and MLflow health while the
-job runs. No full VM1 training measurement is available yet. The historical GPU
-fit measured 101.9 seconds and 4.19 GiB process RSS, which does not predict VM1
-CPU runtime. Runner registration, a full VM1 execution, PR review and hosted CI
-remain acceptance steps.
+job runs. The historical GPU fit measured 101.9 seconds and 4.19 GiB process
+RSS, which does not predict VM1 CPU runtime.
+
+The full profile completed on VM1 in workflow run 48200466683 (commit 0545258,
+`promotion=dry-run`). MLflow run `5089bb600fe14641a6f557dae413d1e5` registered
+version 6 under `staging`. Validation Macro-F1 was 0.6287 over 1,738,087 flights,
+against 0.6277 for the champion (version 4) and 0.2900 for Dummy. The dry-run
+rule would promote it; the champion alias stayed on version 4.
+
+| Stage | Seconds | Process peak RSS |
+|---|---:|---:|
+| splits | 19 | 0.46 GiB |
+| sampling | 995 | 1.01 GiB |
+| engineering | 1,805 | 1.28 GiB |
+| fitting | 1,148 | 2.25 GiB |
+| bundle | 1 | 0.95 GiB |
+| evaluation | 924 | 1.43 GiB |
+| registry | 926 | 1.40 GiB |
+| total | 5,830 | 2.25 GiB |
+
+The container cgroup peak reached its 2304 MiB RAM limit during fitting, so
+the run depended on the swap allowance. MLflow stayed healthy throughout. The
+smoke profile completed earlier in run 48119587669 (version 5 under
+`smoke-test`, 383 seconds).
+
+An applied promotion and the VM2 installation have not been executed on the
+VMs: `apply` is accepted only on `main`, so they can run only after merge.
 
 
 ## Experimental and operational pipelines

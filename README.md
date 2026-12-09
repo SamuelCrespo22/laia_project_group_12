@@ -15,16 +15,17 @@ scheduled departure. The official specification is [essay.pdf](essay.pdf).
 ## Status
 
 Working: ingestion, data contract, preprocessing, temporal splits, encoders,
-baseline training, MLflow tracking and registry on VM 1, inference in
-`/classify` and `/labels` on VM 2 (registered on the evaluation leaderboard),
-Docker images, CI and image publishing to GHCR, champion model deployment to
-VM 2, Prometheus and Grafana, and delayed-label evaluation per round and
-subgroup.
+baseline training, MLflow tracking and registry on VM 1 with nightly backups,
+inference in `/classify` and `/labels` on VM 2 (registered on the evaluation
+leaderboard), Docker images, CI and image publishing to GHCR, automated image
+deployment to VM 2 from GitHub Actions, champion model deployment to VM 2,
+Prometheus and Grafana, delayed-label evaluation per round and subgroup, and
+input drift and label shift detection. Since 7 December VM 2 serves the
+No-Drift model (`champion` version 4).
 
-Not implemented yet: automated image deployment and training from GitHub
-Actions (self-hosted runners), input drift detection and alerting. See
-[docs/milestones_and_issues.md](docs/milestones_and_issues.md) for the status
-and the plan.
+Not implemented yet: training from GitHub Actions (self-hosted runner on VM 1)
+and alerting. See [docs/milestones_and_issues.md](docs/milestones_and_issues.md)
+for the status and the plan.
 
 ## Documentation
 
@@ -32,7 +33,9 @@ and the plan.
 | :--- | :--- |
 | [docs/architecture.md](docs/architecture.md) | Components and their state |
 | [docs/data_decisions.md](docs/data_decisions.md) | Data decisions and justifications |
-| [docs/docker_packaging.md](docs/docker_packaging.md) | Images and Compose stack |
+| [docs/docker_packaging.md](docs/docker_packaging.md) | Images, Compose stack, VM operations and MLflow backups |
+| [docs/training.md](docs/training.md) | Training decisions and validation |
+| [docs/nodrift-deployment.md](docs/nodrift-deployment.md) | No-Drift model serving and deployment (Portuguese) |
 | [docs/milestones_and_issues.md](docs/milestones_and_issues.md) | Roadmap |
 
 ## Repository
@@ -43,7 +46,7 @@ configs/config.yaml All project parameters
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
 notebooks/          EDA
-scripts/            BTS ingestion, temporal splits, VM 2 model deployment, smoke test
+scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
 src/analysis/       EDA helpers

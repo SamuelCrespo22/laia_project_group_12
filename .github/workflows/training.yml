@@ -15,7 +15,7 @@ on:
 jobs:
   train:
     name: Run training job
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted, linux, vm1]
 
     steps:
       - name: Checkout repository

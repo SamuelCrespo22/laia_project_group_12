@@ -29,10 +29,11 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | Inference | `src/api/app.py`, `src/api/inference.py` | Done: leaderboard `/classify` and `/labels`, one class per instance |
 | Traffic log | `src/monitoring/traffic.py` | Done: predictions (with class probabilities) and labels by mode, input for monitoring |
 | Delayed-label evaluation | `src/monitoring/performance.py` | Done: Macro F1, AUC and confusion matrix per round and day; degraded airlines and airports flagged (4.3) |
-| VM deployment | `docker/compose.vm1.yml`, `docker/compose.vm2.yml`, `scripts/deploy_model.sh` | Done: MLflow on VM 1, API on VM 2 port 8080, champion installed every 5 minutes (#14). Image deployment from GitHub Actions in progress (PR #40) |
+| VM deployment | `docker/compose.vm1.yml`, `docker/compose.vm2.yml`, `scripts/deploy_vm2.sh`, `scripts/deploy_model.sh`, `scripts/backup_mlflow.sh` | Done: MLflow on VM 1 with nightly backups (#41), API on VM 2 port 8080, image deployed from GitHub Actions on every merge to `main` (PR #40), champion installed every 5 minutes (#14) |
 | Endpoint registration | `scripts/smoke_test.py` | Done: `http://10.17.0.176:8080/classify`, smoke test passed with model version 3 (#10) |
 | System monitoring | `src/monitoring/metrics.py`, `docker/monitoring/` | Done: `/metrics`, Prometheus and Grafana dashboard on VM 2 (#22) |
-| Input drift and alerts | Traffic log, Prometheus rules | Planned (#46, #47) |
+| Input drift | `src/monitoring/drift.py`, `src/monitoring/psi.py` | Done: PSI per round and day against the train split, label shift in the performance report (#46) |
+| Alerts | Prometheus rules | Planned (#47) |
 
 ## Design rules
 

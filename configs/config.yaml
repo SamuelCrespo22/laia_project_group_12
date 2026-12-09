@@ -186,6 +186,7 @@ training:
     batch_size: 10000
     memory_reserve_mb: 256
     container_memory_mb: 2304
+    container_swap_mb: 1024
     host_reserve_mb: 512
     serving_sklearn_version: 1.6.1
     sampling_boundaries:

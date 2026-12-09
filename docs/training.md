@@ -426,10 +426,14 @@ The workflow requires runner labels self-hosted, linux, vm1, Git LFS, Docker,
 Compose for VM2 deployment, and Python 3 for reading the result. It checks out
 LFS objects, mounts raw data read-only, writes processed data and output to a
 run-specific directory and runs as the runner UID. Configuration sets one CPU
-thread, a 2304 MiB container limit, a 512 MiB host reserve and a 256 MiB
-in-process reserve. The job refuses to train if available host memory cannot
-meet that envelope. VM1 has 4.9 GiB of RAM and 2 CPUs. MLflow uses 1.1 to
-1.9 GiB, which leaves about 2.3 to 3.1 GiB available.
+thread, a 2304 MiB container RAM limit with 1024 MiB of swap on top, a 512 MiB
+host reserve and a 256 MiB in-process reserve. The job refuses to train if
+available host memory cannot meet the RAM limit plus the host reserve, or if
+free swap is below the swap allowance. The RAM limit is what protects MLflow;
+swap only gives the training container headroom. The host sampler records
+available RAM, container memory and swap, and MLflow health every 15 seconds.
+VM1 has 4.9 GiB of RAM and 2 CPUs. MLflow uses 1.1 to 1.9 GiB, which leaves
+about 2.3 to 3.1 GiB available.
 
 The smoke profile completed within a 1536 MiB limit (1.28 GiB process peak).
 The full profile ran out of memory under that limit: the container held about
@@ -439,6 +443,13 @@ float32 matrix size and the in-process reserve with the host's available memory
 and the headroom under the container's cgroup v2 limit, whichever is smaller.
 A fit that does not fit therefore stops with a `MemoryError` that states the
 required size, instead of being killed without a message.
+
+With a 2304 MiB limit and no swap, the full profile passed that check but was
+killed again. The process still held about 1.3 GiB after feature engineering,
+reached the limit within a minute of fitting starting, and was killed after
+18 minutes at the limit. The 1024 MiB swap allowance covers that shortfall.
+Releasing the memory still held after feature engineering before fitting
+remains the lasting fix.
 
 Stage reports measure elapsed seconds and sampled Python-process peak RSS.
 The whole-run measure includes preparation, fitting and evaluation. It does not

@@ -48,7 +48,7 @@ jobs:
           docker run --rm --entrypoint python training:${{ github.sha }} -c '
           import yaml
           c = yaml.safe_load(open("configs/config.yaml"))["training"]["fixed"]
-          for key in ("threads", "container_memory_mb", "host_reserve_mb"):
+          for key in ("threads", "container_memory_mb", "container_swap_mb", "host_reserve_mb"):
               print(key.upper() + "=" + str(c[key]))
           ' >> "$GITHUB_ENV"
           echo "WORK=$RUNNER_TEMP/fixed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
@@ -58,6 +58,11 @@ jobs:
           available=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
           test "$available" -ge "$((CONTAINER_MEMORY_MB + HOST_RESERVE_MB))" || {
             echo "Insufficient available RAM for the configured training limit and MLflow reserve"
+            exit 1
+          }
+          swap_free=$(awk '/SwapFree:/ {print int($2/1024)}' /proc/meminfo)
+          test "$swap_free" -ge "$CONTAINER_SWAP_MB" || {
+            echo "Insufficient free swap for the configured training swap allowance"
             exit 1
           }
           curl -fsS --max-time 10 "$MLFLOW_TRACKING_URI/health"
@@ -83,12 +88,14 @@ jobs:
           PROMOTION: ${{ inputs.promotion }}
         run: |
           set -euo pipefail
-          # Host-side sampler: available RAM, container memory and MLflow health.
+          # Host-side sampler: available RAM, container memory and swap, MLflow health.
           (
             while sleep 15; do
-              printf '%s mem_available_kb=%s container=%s mlflow=%s\n' "$(date -u +%FT%TZ)" \
+              id=$(docker inspect -f '{{.Id}}' fixed-training-$GITHUB_RUN_ID 2>/dev/null || true)
+              printf '%s mem_available_kb=%s container=%s swap_bytes=%s mlflow=%s\n' "$(date -u +%FT%TZ)" \
                 "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" \
                 "$(docker stats --no-stream --format '{{.MemUsage}}' fixed-training-$GITHUB_RUN_ID 2>/dev/null || echo -)" \
+                "$(cat /sys/fs/cgroup/system.slice/docker-$id.scope/memory.swap.current 2>/dev/null || echo -)" \
                 "$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$MLFLOW_TRACKING_URI/health" || echo down)"
             done
           ) > "$WORK/evidence/host-samples.log" &
@@ -98,7 +105,7 @@ jobs:
           "${timer[@]}" docker run --rm --name "fixed-training-$GITHUB_RUN_ID" \
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
-            --memory-swap "${CONTAINER_MEMORY_MB}m" \
+            --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
             -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
             -v "$PWD/data/raw:/app/data/raw:ro" \
             -v "$WORK/processed:/app/data/processed" \

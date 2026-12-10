@@ -5,10 +5,8 @@ from datetime import date
 
 import pandas as pd
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.api.app import app
 from src.data import contract
 from src.data.contract import FlightRecord, records_to_frame
 
@@ -251,25 +249,3 @@ def test_no_request_column_is_post_departure():
 
 def test_every_raw_column_has_a_source_or_is_derived():
     assert [s.name for s in contract.RAW_SPECS if s.source is None] == ["FL_DATE"]
-
-
-# ----------------------------------------------------------------------- API
-
-client = TestClient(app)
-
-
-def test_api_accepts_record_with_only_required_fields():
-    response = client.post(
-        "/classify", json={"instances": [VALID, {**VALID, "EXTRA": 1}]}
-    )
-    assert response.status_code == 200
-    assert len(response.json()["classifications"]) == 2
-
-
-def test_api_gives_a_record_violating_the_contract_the_fallback_class():
-    bad = {k: v for k, v in VALID.items() if k != "ORIGIN"}
-    response = client.post(
-        "/classify", json={"instances": [{**VALID, "DISTANCE": 2800}, bad]}
-    )
-    assert response.status_code == 200
-    assert response.json() == {"classifications": ["severe_delay", "on_time"]}

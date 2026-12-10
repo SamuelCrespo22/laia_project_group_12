@@ -27,7 +27,6 @@ RUN useradd --create-home --uid 10001 trainer \
 
 USER trainer
 
-# Compose's service name; override MLFLOW_TRACKING_URI elsewhere.
 ENV MLFLOW_TRACKING_URI=http://mlflow:5000
 
 CMD ["python", "-m", "src.models.train"]

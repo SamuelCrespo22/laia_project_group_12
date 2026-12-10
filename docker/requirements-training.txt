@@ -1,18 +1,13 @@
-
-# Data processing
 numpy==1.26.4
 pandas==2.3.3
 scipy==1.17.1
 pyarrow==25.0.1
 
-# Machine learning
 scikit-learn==1.6.1
 lightgbm==4.6.0
 joblib==1.6.0
 
-# Experiment tracking
 mlflow>=3.18.0,<4.0.0
 
-# Configuration and utilities
 pyyaml>=6.0.1
 filelock>=4.3,<5

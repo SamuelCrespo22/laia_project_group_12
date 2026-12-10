@@ -251,6 +251,7 @@ pipelines. This refactor does not rerun the historical BTS experiment.
 All modes reuse the same Factory, day-based CV, Evaluation and Artifact Export.
 The optional `configs/modular.yaml` overlay changes only training settings and uses
 a smaller 5,000-row sample for exploratory KNN/encoding configurations.
+`tests/test_config.py` builds every candidate it defines, so a typo fails CI.
 
 ```powershell
 python -m src.models.train --mode baseline
@@ -320,8 +321,9 @@ skips MLflow.
 
 Each training mode has its own experiment: `flight-delay/baseline`,
 `flight-delay/ablations` and `flight-delay/search`. An execution is a parent run
-with one nested run per candidate. Candidates log their parameters, metrics,
-pipeline, classification report, confusion matrix, Git commit and split hashes.
+with one nested run per candidate. Candidates log their parameters, effective
+configuration (`config.json`), metrics, pipeline, classification report,
+confusion matrix, Git commit and split hashes.
 Subgroup summaries use groups with at least 100 flights; the full detail is in
 `metrics.json`.
 

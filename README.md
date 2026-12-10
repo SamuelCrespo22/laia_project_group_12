@@ -119,7 +119,8 @@ monitoring. Inputs are stored only for live traffic.
 
 `GET /health` reports the service status and the loaded model. The service does
 not start without a model. `MODEL_PATH` selects the file, by default
-`models/model.joblib`.
+`models/model.joblib`; `MODEL_NAME` and `MODEL_VERSION`, set by the deployment,
+name it.
 
 `GET /metrics` serves Prometheus metrics: request rate, latency and errors per
 endpoint, and per mode the classes returned, fallbacks, discarded values, batch

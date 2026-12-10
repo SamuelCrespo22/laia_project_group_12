@@ -1,4 +1,3 @@
-# Optional training-only overlay. The original config/baselines are unchanged.
 training:
   sample_size: 5000
   read_batch_size: 10000

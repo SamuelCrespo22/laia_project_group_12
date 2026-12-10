@@ -270,6 +270,10 @@ continuous_training:
   registry_dir: "models/continuous/registry"
   dvc_lock: "dvc.lock"
   experiment_name: "flight-delay/continuous-training"
+  # Registered version scored on the same held-out rounds as a control, outside
+  # the promotion rule: version 6 is the fixed retraining (#43) of the same
+  # 2022-2023 coreset without the rounds. null skips it.
+  control_version: "6"
   # VM 1 folder with the persistent DVC cache and the vm1 remote (training.yml).
   dvc_host_dir: "/home/mlops/dvc"
 

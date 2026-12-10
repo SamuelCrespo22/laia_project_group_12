@@ -224,6 +224,8 @@ jobs:
           print(f"verification={json.dumps(g.get('verification'))}")
           if "data_version" in r:
               print(f"data_version={r['data_version']} dvc_lock_sha256={r['dvc']['dvc_lock_sha256']}")
+          if "control" in r:
+              print(f"control={json.dumps(r['control'])}")
           print(f"resources={json.dumps(r.get('resources', r.get('stages')))}")
           PY
           python3 -c 'import json,os; r=json.load(open(os.environ["REPORT"])); print("promoted="+str(r["registry"]["promoted"]).lower())' >> "$GITHUB_OUTPUT"

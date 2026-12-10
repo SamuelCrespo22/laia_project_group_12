@@ -152,6 +152,8 @@ def pipeline_config(tmp_path, monkeypatch):
         model_dir=str(tmp_path / "models"),
         registry_dir=str(tmp_path / "registry"),
         dvc_lock=str(tmp_path / "dvc.lock"),
+        # The local test registry has no version 6; registration sets one.
+        control_version=None,
         holdout={"days": 1},
         coreset={"strategy": "incremental", "fraction": 0.05},
         splits={
@@ -305,9 +307,26 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     smoke = json.loads(candidate.tags["smoke_request"])
     assert smoke["instances"][0]["FL_DATE"] == "2024-02-08"
     assert candidate.tags["data_version"] == run.data.tags["data.version"]
+    assert "control_macro_f1" not in run.data.metrics and "control" not in first
 
     client.set_registered_model_alias(name, "champion", registry["version"])
+    # The first version, scored again as a control on the same held-out rounds.
+    pipeline.settings["control_version"] = registry["version"]
     second = continuous.register(pipeline, promotion="dry-run")
+    control = second["control"]
+    assert control["version"] == registry["version"]
+    assert control["population_sha256"] == second["validation"]["population_sha256"]
+    assert control["macro_f1"] == pytest.approx(second["validation"]["macro_f1"])
+    run = client.get_run(second["registry"]["run_id"])
+    assert run.data.metrics["control_macro_f1"] == pytest.approx(control["macro_f1"])
+    assert run.data.tags["control.version"] == registry["version"]
+    assert run.data.tags["base_coreset_sha256"] == coreset_sha256(
+        pipeline.path("base_samples")
+    )
+    # The first version's coreset also holds the rounds, so it is not the base.
+    assert run.data.tags["control.same_base_coreset"] == "False"
+    evaluation = {a.path for a in client.list_artifacts(run.info.run_id, "evaluation")}
+    assert "evaluation/control.json" in evaluation
     comparison = second["registry"]["comparison"]
     assert comparison["champion_version"] == registry["version"]
     assert comparison["population_sha256"] == second["validation"]["population_sha256"]

@@ -656,12 +656,42 @@ def _tag(key):
     return re.sub(r"[^A-Za-z0-9_\-. /]", "_", key)[:250]
 
 
+def evaluate_control(pipeline, version, holdout, summary):
+    """Score a registered version on the held-out rounds, outside the promotion
+    rule. With the fixed retraining of the same base coreset as control, the
+    candidate differs from it only by the training rounds."""
+    from mlflow.tracking import MlflowClient
+
+    client = MlflowClient()
+    name = pipeline.config["mlflow"]["registered_model_name"]
+    model = client.get_model_version(name, str(version))
+    digest = model.tags.get("bundle_sha256")
+    if not digest:
+        raise ValueError(f"Control version {version} has no feature bundle")
+    bundle = Path(client.download_artifacts(model.run_id, "model/artifacts/bundle"))
+    artifacts.verify_bundle(bundle, digest)
+    result = evaluate_holdout(pipeline, bundle, holdout, summary)
+    return {
+        "version": str(model.version),
+        "run_id": model.run_id,
+        "bundle_sha256": digest,
+        "coreset_sha256": model.tags.get("coreset_sha256"),
+        "macro_f1": result["macro_f1"],
+        "support": result["support"],
+        "population_sha256": result["population_sha256"],
+    }
+
+
 def register(pipeline, *, promotion="dry-run", profile="full", output=None):
     """Register the candidate in MLflow and apply the promotion rule on the
     held-out rounds: the champion is replayed over the same flights and labels."""
     import mlflow
 
-    from src.models.tracking import check_server, register_fixed_candidate
+    from src.models.tracking import (
+        check_server,
+        coreset_sha256,
+        register_fixed_candidate,
+    )
     from src.models.train import verification_rows
 
     if profile not in ("full", "smoke"):
@@ -754,6 +784,23 @@ def register(pipeline, *, promotion="dry-run", profile="full", output=None):
         or pipeline.config["mlflow"]["tracking_uri"]
     )
     check_server(mlflow.get_tracking_uri())
+    base_coreset = coreset_sha256(pipeline.path("base_samples"))
+    control_tags = {"base_coreset_sha256": base_coreset}
+    if pipeline.settings.get("control_version") is not None:
+        control = evaluate_control(
+            pipeline, pipeline.settings["control_version"], holdout, summary
+        )
+        if control["population_sha256"] != validation["population_sha256"]:
+            raise ValueError("Candidate and control evaluation populations differ")
+        control["same_base_coreset"] = control["coreset_sha256"] == base_coreset
+        report["control"] = control
+        artifacts.write_json(output / "control.json", control)
+        control_tags.update(
+            {
+                "control.version": control["version"],
+                "control.same_base_coreset": str(control["same_base_coreset"]),
+            }
+        )
     rounds_dvc = Path(str(pipeline.rounds_input.parent) + ".dvc")
     extra = [
         (lock, "dvc"),
@@ -762,6 +809,7 @@ def register(pipeline, *, promotion="dry-run", profile="full", output=None):
         *([(rounds_dvc, "dvc")] if rounds_dvc.is_file() else []),
         (pipeline.path("rounds.json"), "data"),
         (pipeline.model_dir / "holdout.json", "evaluation"),
+        *([(output / "control.json", "evaluation")] if "control" in report else []),
     ]
     features = sorted(pipeline.path("base_features").glob("*.parquet"))
     report["registry"] = register_fixed_candidate(
@@ -786,6 +834,7 @@ def register(pipeline, *, promotion="dry-run", profile="full", output=None):
             "data.holdout_end": summary["end"],
             "dvc.lock_sha256": versions["dvc_lock_sha256"],
             **{_tag(f"dvc.md5.{path}"): md5 for path, md5 in versions["md5"].items()},
+            **control_tags,
         },
         params={
             "pipeline": "continuous",
@@ -805,6 +854,12 @@ def register(pipeline, *, promotion="dry-run", profile="full", output=None):
             ),
         },
     )
+    if "control" in report:
+        mlflow.MlflowClient().log_metric(
+            report["registry"]["run_id"],
+            "control_macro_f1",
+            report["control"]["macro_f1"],
+        )
     artifacts.write_json(output / "report.json", report)
     return report
 

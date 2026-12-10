@@ -29,16 +29,20 @@ jobs:
             pip install -r requirements.txt
           fi
 
-      # Validate GitHub Actions workflow syntax and expressions.
-      - name: Validate CD workflow with actionlint
+      # Syntax, expressions and runner labels of every workflow.
+      - name: Validate workflows with actionlint
         run: |
           docker run --rm \
             -v "$PWD:/repo:ro" \
             -w /repo \
-            rhysd/actionlint:latest \
-            -config-file .github/actionlint.yaml \
-            .github/workflows/ci_cd.yml \
-            .github/workflows/training.yml
+            rhysd/actionlint:1.7.12 \
+            -config-file .github/actionlint.yaml
+
+      - name: Check shell script syntax
+        run: |
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
 
       - name: Run flake8
         run: |
@@ -283,11 +287,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Validate deployment scripts
-        run: |
-          bash -n scripts/deploy_vm2.sh
-          bash -n scripts/deploy_model.sh
 
       # First check: skip deployment if the commit is no longer
       # the latest commit on main.

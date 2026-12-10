@@ -192,12 +192,14 @@ jobs:
           mkdir -p "$DVC_HOST_DIR/cache" "$DVC_HOST_DIR/remote"
           timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
           # The container's shell expands the variables of the single-quoted script.
+          # The runner's uid has no passwd entry in the image, so USER names it
+          # for DVC, which reads the user name (getpass) for its site cache.
           # shellcheck disable=SC2016
           "${timer[@]}" docker run --rm --name "$CONTAINER" \
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
-            -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e HOME=/tmp -e USER="$(id -un)" -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
             -e PROFILE -e SMOKE_DAYS -e PROMOTION -e DVC_HOST_DIR -e WORK \
             -v "$PWD:$PWD" -w "$PWD" \
             -v "$DVC_HOST_DIR:$DVC_HOST_DIR" -v "$WORK:$WORK" \

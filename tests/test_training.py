@@ -1047,6 +1047,10 @@ def test_official_workflow_uses_vm1_and_real_entrypoint():
     assert "CONTAINER_MEMORY_MB + HOST_RESERVE_MB" in steps
     fixed = yaml.safe_load(Path("configs/config.yaml").read_text())["training"]["fixed"]
     assert 0 < fixed["smoke_container_memory_mb"] <= fixed["container_memory_mb"]
+    # DVC needs a user name, and the runner's uid has no passwd entry in the image.
+    dvc = next(s for s in job["steps"] if "dvc repro" in s.get("run", ""))
+    assert '--user "$(id -u):$(id -g)"' in dvc["run"]
+    assert '-e USER="$(id -un)"' in dvc["run"]
 
 
 def test_smoke_profile_limits_days_and_never_promotes(training_config, tmp_path):

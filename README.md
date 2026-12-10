@@ -62,9 +62,14 @@ root.
 
 ```bash
 python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 git lfs install && git lfs pull
 ```
+
+The `requirements*.txt` files list the allowed versions; each `.lock` next to
+them pins every package, with hashes, and is what CI and the images install.
+After changing a `.txt`, run `bash scripts/lock_requirements.sh` (add
+`--upgrade` to move the pins to the newest allowed versions) and commit both.
 
 ## Commands
 
@@ -127,7 +132,7 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 
 | Workflow | Trigger | What it does |
 | :--- | :--- | :--- |
-| `ci_cd.yml` | Every push and pull request | `lint-and-test` (actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack). On a push to `main` only, `publish-image` then publishes the serving and training images to GHCR, tagged with the commit SHA, and `deploy-vm2` deploys the serving image to VM 2 |
+| `ci_cd.yml` | Every push and pull request | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack). On a push to `main` only, `publish-image` then publishes the serving and training images to GHCR, tagged with the commit SHA, and `deploy-vm2` deploys the serving image to VM 2 |
 | `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot

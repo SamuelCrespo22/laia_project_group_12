@@ -26,7 +26,8 @@ def test_serving_dockerfile_exists():
 
     content = dockerfile.read_text(encoding="utf-8")
 
-    assert "requirements-serving.txt" in content
+    assert "--require-hashes" in content
+    assert "requirements-serving.lock" in content
     assert "USER appuser" in content
     assert "HEALTHCHECK" in content
     assert "src.api.app:app" in content
@@ -39,7 +40,8 @@ def test_training_dockerfile_exists():
 
     content = dockerfile.read_text(encoding="utf-8")
 
-    assert "requirements-training.txt" in content
+    assert "--require-hashes" in content
+    assert "requirements-training.lock" in content
     assert "USER trainer" in content
     assert "src.models.train" in content
 

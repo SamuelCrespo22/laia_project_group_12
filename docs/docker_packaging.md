@@ -9,8 +9,12 @@
 | `grafana` | `grafana/grafana:11.4.0` | Image default | Dashboards, port 3000 |
 
 Serving and training have separate dependency files, so the serving image has
-no MLflow client or data tooling. `.dockerignore` keeps data, models, secrets
-and Git metadata out of the images.
+no MLflow client or data tooling. Both images start from `python:3.12-slim`
+pinned by digest (Dependabot proposes new digests) and install their `.lock`
+file with `--require-hashes`, so a rebuild of the same commit gets the same
+Python packages; only the Debian security fixes from `apt-get upgrade` can
+differ. `.dockerignore` keeps data, models, secrets and Git metadata out of
+the images.
 
 Image sizes in CI: serving 497 MB, training 924 MB.
 

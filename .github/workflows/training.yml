@@ -90,11 +90,16 @@ jobs:
       - name: Build training image
         run: docker build -f docker/Dockerfile.train -t training:${{ github.sha }} .
       - name: Read configured resource limits
+        env:
+          PROFILE: ${{ inputs.profile }}
         run: |
-          docker run --rm --entrypoint python training:${{ github.sha }} -c '
-          import yaml
+          docker run --rm -e PROFILE --entrypoint python training:${{ github.sha }} -c '
+          import os, yaml
           config = yaml.safe_load(open("configs/config.yaml"))
           c = config["training"]["fixed"]
+          # The smoke profile has its own, smaller container RAM limit.
+          if os.environ["PROFILE"] == "smoke":
+              c["container_memory_mb"] = c["smoke_container_memory_mb"]
           for key in ("threads", "container_memory_mb", "container_swap_mb", "host_reserve_mb"):
               print(key.upper() + "=" + str(c[key]))
           print("DVC_HOST_DIR=" + config["continuous_training"]["dvc_host_dir"])

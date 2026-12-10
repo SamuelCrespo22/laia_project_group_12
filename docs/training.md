@@ -429,7 +429,10 @@ run-specific directory and runs as the runner UID. Configuration sets one CPU
 thread, a 2304 MiB container RAM limit with 1024 MiB of swap on top, a 512 MiB
 host reserve and a 256 MiB in-process reserve. The job refuses to train if
 available host memory cannot meet the RAM limit plus the host reserve, or if
-free swap is below the swap allowance. The RAM limit is what protects MLflow;
+free swap is below the swap allowance. The smoke profile uses its own RAM limit,
+`smoke_container_memory_mb` (1536 MiB, under which the #43 smoke completed),
+so it can run while MLflow holds more memory; every other protection still
+applies. The RAM limit is what protects MLflow;
 swap only gives the training container headroom. The host sampler records
 available RAM, container memory and swap, and MLflow health every 15 seconds.
 VM1 has 4.9 GiB of RAM and 2 CPUs. MLflow uses 1.1 to 1.9 GiB, which leaves

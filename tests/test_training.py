@@ -1038,6 +1038,15 @@ def test_official_workflow_uses_vm1_and_real_entrypoint():
         s for s in job["steps"] if s.get("name", "").startswith("Confirm champion")
     )
     assert unchanged["if"] == "inputs.promotion != 'apply'"
+    # The smoke profile reads its own, smaller RAM limit; the host check stays.
+    limits = next(
+        s for s in job["steps"] if s.get("name") == "Read configured resource limits"
+    )
+    assert limits["env"]["PROFILE"] == "${{ inputs.profile }}"
+    assert '"smoke_container_memory_mb"' in limits["run"]
+    assert "CONTAINER_MEMORY_MB + HOST_RESERVE_MB" in steps
+    fixed = yaml.safe_load(Path("configs/config.yaml").read_text())["training"]["fixed"]
+    assert 0 < fixed["smoke_container_memory_mb"] <= fixed["container_memory_mb"]
 
 
 def test_smoke_profile_limits_days_and_never_promotes(training_config, tmp_path):

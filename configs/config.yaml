@@ -186,6 +186,9 @@ training:
     batch_size: 10000
     memory_reserve_mb: 256
     container_memory_mb: 2304
+    # Smoke profile (training.yml): the limit its #43 run completed under
+    # (1.28 GiB process peak). Swap, host reserve and in-process reserve still apply.
+    smoke_container_memory_mb: 1536
     container_swap_mb: 1024
     host_reserve_mb: 512
     serving_sklearn_version: 1.6.1

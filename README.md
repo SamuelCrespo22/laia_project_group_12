@@ -36,19 +36,23 @@ for the status and the plan.
 | [docs/docker_packaging.md](docs/docker_packaging.md) | Images, Compose stack, VM operations and MLflow backups |
 | [docs/training.md](docs/training.md) | Training decisions and validation |
 | [docs/nodrift-deployment.md](docs/nodrift-deployment.md) | No-Drift model serving and deployment (Portuguese) |
+| [docs/nodrift-mlflow.md](docs/nodrift-mlflow.md) | No-Drift import into MLflow (Portuguese) |
+| [docs/nodrift-replay.md](docs/nodrift-replay.md) | No-Drift replay validation (Portuguese) |
+| [docs/nodrift-temporal-audit.md](docs/nodrift-temporal-audit.md) | No-Drift temporal audit and monthly evaluation (Portuguese) |
 | [docs/milestones_and_issues.md](docs/milestones_and_issues.md) | Roadmap |
 
 ## Repository
 
 ```text
 .github/workflows/  CI, Docker CI, CD and manual training
-configs/config.yaml All project parameters
+configs/            All project parameters, the modular overlay and the No-Drift MLflow requirements
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
-notebooks/          EDA
-scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test
+notebooks/          EDA and live drift analysis
+scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test, No-Drift import, validation and audit
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
+src/features/       No-Drift features, replay and temporal audit
 src/models/         Training, experiments and MLflow tracking
 src/monitoring/     Prometheus metrics, traffic log, delayed-label evaluation
 tests/              pytest suite on synthetic fixtures
@@ -136,5 +140,5 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot
-(`.github/dependabot.yml`) proposes weekly updates for the actions, the base
-images and the Python dependencies.
+(`.github/dependabot.yml`) proposes weekly updates for the actions, new digests
+of the Python 3.12 base image and the Python dependencies.

@@ -366,5 +366,8 @@ container recreation was verified manually.
 - The serving image contains no model, and the API does not start without one.
   Place it at `models/model.joblib`, or `/opt/flight-delay/models/` on VM 2.
 - The training image has no Git, so pass the commit in through `GIT_COMMIT`.
+- The training image runs the baseline mode. It has no `imbalanced-learn` or
+  `tsfresh`, which ablation and search candidates with resampling or tsfresh
+  need: run those in the project environment (`requirements.txt`).
 - On Linux hosts, the mounted `models/` and `reports/` folders must be writable
   by UID 10001.

@@ -1,29 +1,42 @@
-"""Input and prediction drift of live traffic against the training split.
+"""Input drift of live traffic against the training split, at two levels.
 
-Per round (one leaderboard request) and per day, live flights go through the
-model's contract parsing and feature step and are compared with the train
-split reference (``src.monitoring.reference``) by the Population Stability
-Index: numeric features over the training decile bins, categorical features
-over the training categories (rare ones pooled into ``<other>``, never seen
-ones into ``<unseen>``). The share of each predicted class is reported too, but
-without a verdict: the true class mix already moves from day to day with the
-weather, and a class-weighted model does not predict the training shares.
+A leaderboard round is one slice of departure times of one flight day
+(``FL_DATE``), ~18 rounds per day. So drift is measured:
 
-A feature drifts when its PSI reaches ``psi_drift`` or more than
-``max_unseen_share`` of its values are unseen; windows with fewer than
-``min_flights`` flights get no verdict. Only live traffic keeps its inputs.
+* per **flight day**, once complete (a later day has started): against the
+  train flights of the same month and weekday, since the calendar drives the
+  schedule;
+* per **round**: against the train flights of the same departure-time blocks
+  (``DEP_TIME_BLK``), weighted like the round.
+
+Every feature the model can train on gets a PSI, except ``FL_DATE`` (a date,
+always new). Features that differ from training by construction are reported
+but left out of the verdict: ``calendar_features`` (compared with the whole
+train split; a day has a single month and weekday) and, per round,
+``round.by_construction`` (a round is a slice of departure times).
+
+Both use the Population Stability Index: numeric features over the training
+decile bins, categorical ones over the training categories (rare ones pooled
+into ``<other>``, never seen ones into ``<unseen>``). A feature drifts when its
+PSI reaches ``psi_drift`` or more than ``max_unseen_share`` of its values are
+unseen; windows below their ``min_flights`` get no verdict. Only the input
+columns of the served model (``MODEL_PATH``) count for the verdict; the other
+features are reported as context. The share of each predicted class per day
+is reported without a verdict. Only live traffic keeps
+its inputs. Live flights go through the model's contract parsing and feature
+step, and the reference comes from ``src.monitoring.reference``.
 
 Usage: python -m src.monitoring.drift
 """
 
 import argparse
 import json
-import math
 import os
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 import yaml
@@ -32,42 +45,107 @@ from src.api.inference import parse_instance
 from src.data.contract import records_to_frame
 from src.data.preprocessor import DEFAULT_CONFIG_PATH, build_features
 from src.monitoring.performance import read
+from src.monitoring.psi import EPSILON, psi, shares  # noqa: F401
 
 OTHER, UNSEEN = "<other>", "<unseen>"
-EPSILON = 1e-4  # floor for empty buckets, so PSI stays finite
 
 
-def psi(expected, actual):
-    """Population Stability Index between two {bucket: share} distributions."""
-    total = 0.0
-    for bucket in expected.keys() | actual.keys():
-        e = max(expected.get(bucket, 0.0), EPSILON)
-        a = max(actual.get(bucket, 0.0), EPSILON)
-        total += (a - e) * math.log(a / e)
-    return total
+def observed(name, counts, reference):
+    """Shares of {value: count}: training decile bins or raw categories."""
+    if name not in reference["numeric"]:
+        return shares(counts)
+    bins = np.searchsorted(
+        reference["numeric"][name]["edges"], np.array(list(counts), dtype=float)
+    )
+    binned = Counter()
+    for bucket, n in zip(bins, counts.values()):
+        binned[int(bucket)] += n
+    return shares(binned)
 
 
-def shares(counts):
-    total = sum(counts.values())
-    return {str(key): n / total for key, n in counts.items()} if total else {}
-
-
-def buckets(name, counts, reference, min_share):
-    """(expected, actual) bucket shares of {value: count} for one feature."""
-    if name in reference["numeric"]:
-        ref = reference["numeric"][name]
-        bins = np.searchsorted(ref["edges"], np.array(list(counts), dtype=float))
-        binned = Counter()
-        for bucket, n in zip(bins, counts.values()):
-            binned[int(bucket)] += n
-        return shares(dict(enumerate(ref["shares"]))), shares(binned)
+def feature_psi(name, counts, expected, reference, min_share):
+    """(PSI, unseen share) of one feature against the ``expected`` shares."""
+    actual = observed(name, counts, reference)
+    if name not in reference["categorical"]:
+        return psi(expected, actual), 0.0
     seen = reference["categorical"][name]
-    kept = {value: share for value, share in seen.items() if share >= min_share}
-    expected = {**kept, OTHER: 1.0 - sum(kept.values())}
+    # Calendar shares are stored already pooled, with their own OTHER bucket.
+    kept = {
+        value: share
+        for value, share in expected.items()
+        if share >= min_share and value != OTHER
+    }
     pooled = Counter()
-    for value, n in counts.items():
-        pooled[value if value in kept else OTHER if value in seen else UNSEEN] += n
-    return expected, shares(pooled)
+    for value, share in actual.items():
+        pooled[value if value in kept else OTHER if value in seen else UNSEEN] += share
+    expected = {**kept, OTHER: 1.0 - sum(kept.values())}
+    return psi(expected, pooled), pooled.get(UNSEEN, 0.0)
+
+
+def whole_train(name, frame, reference):
+    if name in reference["numeric"]:
+        return {str(i): s for i, s in enumerate(reference["numeric"][name]["shares"])}
+    return reference["categorical"][name]
+
+
+def calendar(frame):
+    """``<MONTH>-<DAY_OF_WEEK>`` of each flight, e.g. ``2-4`` for a February Thursday."""
+    return frame["MONTH"].astype("string") + "-" + frame["DAY_OF_WEEK"].astype("string")
+
+
+def mixture(group, keys, name, reference):
+    """Training shares of the window's ``group`` keys, weighted like the window."""
+    mixed = Counter()
+    for key, weight in keys.dropna().astype(str).value_counts(normalize=True).items():
+        groups = reference.get(group, {})
+        for bucket, share in groups.get(key, {}).get(name, {}).items():
+            mixed[bucket] += weight * share
+    return shares(mixed)
+
+
+def same_hours(name, frame, reference):
+    return mixture("blocks", frame["DEP_TIME_BLK"], name, reference)
+
+
+def same_calendar(name, frame, reference):
+    """Falls back to the whole train split for a month and weekday it lacks."""
+    return mixture("calendar", calendar(frame), name, reference) or whole_train(
+        name, frame, reference
+    )
+
+
+def window(frame, reference, settings, level, scored=None):
+    """PSI and unseen share per feature, with the verdict of one window over the
+    ``scored`` features (all of them when None)."""
+    names = settings["numeric_features"] + settings["categorical_features"]
+    fixed = set(settings["calendar_features"])
+    if level == "round":
+        expected_of, limits = same_hours, settings["round"]
+        excluded = fixed | set(limits["by_construction"])
+    else:
+        expected_of, limits, excluded = same_calendar, settings, fixed
+    min_share, min_flights = limits["min_category_share"], limits["min_flights"]
+    result = {"flights": len(frame), "psi": {}, "unseen_share": {}}
+    for name in names:
+        counts = Counter(frame[name].dropna().tolist())
+        compare = whole_train if name in fixed else expected_of
+        expected = compare(name, frame, reference)
+        value, unseen = feature_psi(name, counts, expected, reference, min_share)
+        result["psi"][name] = value
+        if name in reference["categorical"]:
+            result["unseen_share"][name] = unseen
+    counted = set(names) - excluded
+    if scored is not None:
+        counted &= set(scored)
+    psis = {n: v for n, v in result["psi"].items() if n in counted}
+    unseen = {n: v for n, v in result["unseen_share"].items() if n in counted}
+    drifted = {n for n, v in psis.items() if v >= settings["psi_drift"]}
+    drifted |= {n for n, s in unseen.items() if s > settings["max_unseen_share"]}
+    warned = {n for n, v in psis.items() if v >= settings["psi_warning"]} - drifted
+    enough = len(frame) >= min_flights
+    result["drifted"] = sorted(drifted) if enough else None
+    result["warnings"] = sorted(warned) if enough else None
+    return result
 
 
 def live_flights(directory, skipped):
@@ -90,72 +168,92 @@ def live_flights(directory, skipped):
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def compare(frame, reference, settings):
-    """PSI per feature and for the predictions, with the verdict of the window."""
-    result = {"flights": len(frame), "psi": {}, "unseen_share": {}}
-    for name in settings["numeric_features"] + settings["categorical_features"]:
-        counts = Counter(frame[name].dropna().tolist())
-        expected, actual = buckets(
-            name, counts, reference, settings["min_category_share"]
+def model_features(path):
+    """Input columns of a trained pipeline, or None when they cannot be read."""
+    try:
+        columns = joblib.load(path).named_steps["columns"].transformers_
+        return sorted(
+            {c for name, _, cols in columns if name != "remainder" for c in cols}
         )
-        result["psi"][name] = psi(expected, actual)
-        if name in settings["categorical_features"]:
-            result["unseen_share"][name] = actual.get(UNSEEN, 0.0)
-    result["predicted_share"] = shares(Counter(frame["prediction"]))
-
-    enough = len(frame) >= settings["min_flights"]
-    psis, unseen = result["psi"], result["unseen_share"]
-    drifted = {n for n, v in psis.items() if v >= settings["psi_drift"]}
-    drifted |= {n for n, s in unseen.items() if s > settings["max_unseen_share"]}
-    warned = {n for n, v in psis.items() if v >= settings["psi_warning"]}
-    result["drifted"] = sorted(drifted) if enough else None
-    result["warnings"] = sorted(warned - drifted) if enough else None
-    return result
+    except Exception:
+        return None
 
 
-def build_report(traffic_dir, reference, settings, now=None):
+def build_report(traffic_dir, reference, settings, scored=None, now=None):
     skipped = Counter()
     frame = live_flights(Path(traffic_dir) / "live", skipped)
-    rounds, days = [], {}
+    rounds, days, in_progress = [], {}, None
     if frame is not None:
         for request_id, group in frame.groupby("request_id"):
             row = {
                 "request_id": request_id,
                 "received_at": group["received_at"].iloc[0],
             }
-            rounds.append({**row, **compare(group, reference, settings)})
-        for day, group in frame.groupby(frame["received_at"].str[:10]):
-            days[day] = compare(group, reference, settings)
+            rounds.append(
+                {**row, **window(group, reference, settings, "round", scored)}
+            )
+        flight_day = frame["FL_DATE"].astype(str).str[:10]
+        latest = flight_day.max()
+        # Rounds arrive in flight-day order, so only the latest day can be partial.
+        in_progress = {
+            "flight_day": latest,
+            "flights": int((flight_day == latest).sum()),
+        }
+        for day, group in frame[flight_day < latest].groupby(flight_day):
+            days[day] = window(group, reference, settings, "day", scored)
+            days[day]["predicted_share"] = shares(Counter(group["prediction"]))
     now = now or datetime.now(timezone.utc)
     return {
         "mode": "live",
         "generated_at": now.isoformat(timespec="seconds"),
         "reference": reference["source"],
+        # Features counted for the verdicts; None counts every feature.
+        "model_features": scored,
         "rounds": sorted(rounds, key=lambda row: row["received_at"]),
         "days": days,
+        "in_progress": in_progress,
         "skipped": {key: n for key, n in sorted(skipped.items()) if n},
     }
 
 
+def _verdict(result):
+    if result["drifted"] is None:
+        return "too few flights"
+    return ", ".join(result["drifted"]) or "no drift"
+
+
 def render_markdown(report):
     lines = ["# Drift report (live)", ""]
-    if not report["days"]:
+    if report["in_progress"] is None:
         return "\n".join(lines + ["No live flights with inputs yet.", ""])
-    day = max(report["days"])
-    latest = report["days"][day]
-    drifted = ", ".join(latest["drifted"] or []) or "none"
-    lines += [f"{day}: {latest['flights']} flights, drifted: {drifted}.", ""]
-    lines += ["| Feature | PSI | Unseen |", "| :--- | ---: | ---: |"]
-    for name, value in latest["psi"].items():
-        unseen = latest["unseen_share"].get(name)
-        unseen = "" if unseen is None else f"{unseen:.3f}"
-        lines.append(f"| {name} | {value:.3f} | {unseen} |")
-    lines += ["", "Rounds:", ""]
-    for row in report["rounds"]:
-        verdict = "too few flights" if row["drifted"] is None else row["drifted"]
+    progress = report["in_progress"]
+    lines += [
+        f"Flight day {progress['flight_day']} in progress "
+        f"({progress['flights']} flights so far).",
+        "",
+    ]
+    if report["days"]:
+        day = max(report["days"])
+        latest = report["days"][day]
+        lines += [
+            f"## Latest complete flight day: {day} ({latest['flights']} flights)",
+            "",
+            f"Drifted: {_verdict(latest)}.",
+            "",
+            "| Feature | PSI | Unseen | Model input |",
+            "| :--- | ---: | ---: | :--- |",
+        ]
+        scored = report["model_features"]
+        for name, value in latest["psi"].items():
+            unseen = latest["unseen_share"].get(name)
+            unseen = "" if unseen is None else f"{unseen:.3f}"
+            used = "yes" if scored is None or name in scored else "no"
+            lines.append(f"| {name} | {value:.3f} | {unseen} | {used} |")
+    lines += ["", "## Rounds (against the same departure hours)", ""]
+    for row in report["rounds"][-20:]:
         lines.append(
             f"- {row['received_at'][:16]} {row['request_id']} "
-            f"({row['flights']} flights): {verdict or 'no drift'}"
+            f"({row['flights']} flights): {_verdict(row)}"
         )
     return "\n".join(lines) + "\n"
 
@@ -170,10 +268,13 @@ def main(argv=None):
         "--reference", type=Path, default=Path(settings["reference_path"])
     )
     parser.add_argument("--output", type=Path, default=Path("reports/drift"))
+    model = os.environ.get("MODEL_PATH") or config["serving"]["model_path"]
+    parser.add_argument("--model", type=Path, default=Path(model))
     args = parser.parse_args(argv)
 
     reference = json.loads(args.reference.read_text(encoding="utf-8"))
-    report = build_report(args.traffic_dir, reference, settings)
+    scored = model_features(args.model)
+    report = build_report(args.traffic_dir, reference, settings, scored)
     folder = args.output / "live"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "drift.json").write_text(json.dumps(report, indent=2) + "\n")

@@ -15,6 +15,4 @@ mlflow>=3.18.0,<4.0.0
 
 # Configuration and utilities
 pyyaml>=6.0.1
-python-dotenv>=1.0.0
-tqdm>=4.66.0
 filelock>=4.3,<5

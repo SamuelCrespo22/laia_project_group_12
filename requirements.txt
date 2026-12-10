@@ -30,12 +30,9 @@ pydantic>=2.6.0
 # Monitoring & Metrics
 prometheus-client>=0.20.0
 prometheus-fastapi-instrumentator>=7.0.0
-evidently>=0.4.15
 
 # Configuration & Utilities
 pyyaml>=6.0.1
-python-dotenv>=1.0.0
-tqdm>=4.66.0
 requests>=2.31.0
 filelock>=4.3,<5
 psutil>=6,<8
@@ -52,5 +49,4 @@ mypy>=2.4,<3
 # Exploration / Jupyter (Optional for notebooks)
 jupyterlab>=4.1.0
 matplotlib>=3.8.0
-seaborn>=0.13.0
 polars>=1.23.0,<2.0.0

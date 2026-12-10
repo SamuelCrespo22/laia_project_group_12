@@ -19,10 +19,10 @@ pyarrow==25.0.1
 psutil>=6,<8
 filelock>=4.3,<5
 requests>=2.32,<3
-tzdata==2026.5
+tzdata==2026.6
 
 # Configuration
-pyyaml>=6.0.1
+pyyaml>=6.0.4
 
 # Monitoring
 prometheus-client>=0.20.0

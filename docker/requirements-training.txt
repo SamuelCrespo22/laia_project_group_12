@@ -14,5 +14,5 @@ joblib==1.6.0
 mlflow>=3.18.0,<4.0.0
 
 # Configuration and utilities
-pyyaml>=6.0.1
+pyyaml>=6.0.4
 filelock>=4.3,<5

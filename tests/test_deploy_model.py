@@ -269,3 +269,36 @@ def test_cron_keeps_other_entries(deployment):
     lines = (deployment.stubs / "crontab").read_text().splitlines()
     assert lines[0] == "0 1 * * * /usr/bin/backup"
     assert len(lines) == 2
+
+
+def test_bundle_smoke_test_uses_the_versions_held_out_flight(deployment):
+    """A continuous-training champion serves flights from its held-out start on;
+    its registered smoke_request replaces the 2023 default request."""
+    deployment.run()
+    deployment.champion(4)
+    release = deployment.stubs / "champion.json"
+    info = json.loads(release.read_text())
+    request = {
+        "instances": [
+            {
+                "FL_DATE": "2024-02-23",
+                "OP_UNIQUE_CARRIER": "DL",
+                "OP_CARRIER_FL_NUM": 7,
+                "ORIGIN": "ATL",
+                "DEST": "BOS",
+                "CRS_DEP_TIME": 805,
+            }
+        ]
+    }
+    info["model_version"]["tags"] = [
+        {"key": "bundle_sha256", "value": "a" * 64},
+        {"key": "smoke_request", "value": json.dumps(request)},
+    ]
+    release.write_text(json.dumps(info))
+    result = deployment.run("--after-image", "abc", check=False)
+    assert result.returncode == 0, result.stderr
+    warmed = [c for c in deployment.docker_calls() if "PeriodPredictor" in c]
+    assert warmed and "2024-02-23" in warmed[0] and "2023-07-31" not in warmed[0]
+    classify = [c for c in deployment.calls if "/classify" in c]
+    assert '"OP_UNIQUE_CARRIER":"DL"' in classify[0]
+    assert deployment.installed() == "4"

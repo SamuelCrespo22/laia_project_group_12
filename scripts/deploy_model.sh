@@ -52,8 +52,18 @@ start_api() {
 MODEL_SMOKE_REQUEST=${MODEL_SMOKE_REQUEST:-${NODRIFT_SMOKE_REQUEST:-}}
 MODEL_SMOKE_TIMEOUT=${MODEL_SMOKE_TIMEOUT:-${NODRIFT_SMOKE_TIMEOUT:-30}}
 
+# A continuous-training version serves flights only from its held-out start,
+# so its registration stores one held-out flight as the smoke_request tag.
+# That tag comes first; versions without it keep MODEL_SMOKE_REQUEST or the
+# published default below.
+smoke_tag() {
+    jq -r '[.model_version.tags[]? | select(.key == "smoke_request") | .value][0] // empty'
+}
+
 smoke_request() {
-    if [[ -n ${MODEL_SMOKE_REQUEST:-} ]]; then
+    if [[ -n ${MODEL_SMOKE_TAG:-} ]]; then
+        printf '%s\n' "$MODEL_SMOKE_TAG"
+    elif [[ -n ${MODEL_SMOKE_REQUEST:-} ]]; then
         cat "$MODEL_SMOKE_REQUEST"
     else
         # Unique published BTS flight, also usable on a fresh VM.
@@ -151,6 +161,7 @@ deploy() {
     if jq -e 'any(.model_version.tags[]?; .key == "bundle_sha256")' <<< "$info" >/dev/null; then
         format=bundle
     fi
+    MODEL_SMOKE_TAG=$(smoke_tag <<< "$info")
     installed=$(cat "$MODEL_DIR/VERSION" 2> /dev/null || true)
     failed=$(cat "$MODEL_DIR/FAILED_VERSION" 2> /dev/null || true)
     if [[ "$version" == "$installed" ]] || { [[ "$version" == "$failed" ]] && [[ "$format" != bundle || -z ${1:-} ]]; }; then
@@ -215,7 +226,10 @@ case "${1:-}" in
         cd "$DEPLOY_DIR"
         # shellcheck disable=SC1091
         source .env
-        smoke_bundle "${MODEL_VERSION:?Missing active model version}"
+        MODEL_SMOKE_TAG=$(curl -fsS -G "${MLFLOW_URL:?Set MLFLOW_URL in .env}/api/2.0/mlflow/model-versions/get" \
+            --data-urlencode "name=$REGISTERED_MODEL" \
+            --data-urlencode "version=${MODEL_VERSION:?Missing active model version}" | smoke_tag) || MODEL_SMOKE_TAG=
+        smoke_bundle "$MODEL_VERSION"
         ;;
     "") deploy ;;
     *) echo "Usage: $0 [--install-cron|--verify-bundle]" >&2; exit 2 ;;

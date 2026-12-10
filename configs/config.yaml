@@ -245,6 +245,33 @@ continuous_training:
     mode: live
     output_path: "data/rounds/labelled_rounds.parquet"
     manifest_path: "data/rounds/labelled_rounds.manifest.json"
+  # DVC pipeline (dvc.yaml): python -m src.models.continuous <stage>. It
+  # retrains the frozen configuration of training.fixed on its 2022-2023
+  # coreset plus the training rounds; docs/training.md, Issue 5.2.
+  workspace: "data/continuous"
+  # The official temporal splits, published to a fixed run for DVC.
+  splits:
+    run_id: continuous
+    manifest_path: "data/processed/continuous_split_manifest.json"
+  holdout:
+    # The latest flight days of the rounds. Candidate and champion are scored
+    # on them; nothing trains on them and the rates freeze at their start.
+    days: 7
+  coreset:
+    # incremental: keep the 2022-2023 coreset and add a class-stratified
+    # Leverage sample of `fraction` of the mature training-round flights
+    # (0.05, as each block of the fixed run). append: add them all.
+    strategy: incremental
+    fraction: 0.05
+  # Smoke profile: days kept per sampling block and per round split. null is
+  # the full pipeline; a smoke candidate registers only as smoke-test.
+  smoke_days: null
+  model_dir: "models/continuous"
+  registry_dir: "models/continuous/registry"
+  dvc_lock: "dvc.lock"
+  experiment_name: "flight-delay/continuous-training"
+  # VM 1 folder with the persistent DVC cache and the vm1 remote (training.yml).
+  dvc_host_dir: "/home/mlops/dvc"
 
 monitoring:
   # Delayed-label evaluation (python -m src.monitoring.performance).

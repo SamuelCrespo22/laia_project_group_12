@@ -1,0 +1,6 @@
+[core]
+    remote = vm1
+    analytics = false
+['remote "vm1"']
+    url = ssh://10.17.0.175/home/mlops/dvc/remote
+    user = mlops

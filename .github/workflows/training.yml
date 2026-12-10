@@ -1,8 +1,13 @@
-name: Fixed configuration training on VM1
+name: Training on VM1
 
 on:
   workflow_dispatch:
     inputs:
+      pipeline:
+        description: fixed retrains on the official 2022-2023 data; continuous also trains on the labelled live rounds (DVC)
+        type: choice
+        options: [fixed, continuous]
+        default: fixed
       profile:
         description: smoke limits days per sampling block and validation; full uses all official data
         type: choice
@@ -22,9 +27,49 @@ permissions:
   contents: read
 
 jobs:
+  export-rounds:
+    # Continuous training: the labelled rounds live in the VM2 traffic log.
+    if: >-
+      inputs.pipeline == 'continuous' &&
+      (github.ref == 'refs/heads/main' || inputs.promotion != 'apply')
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 30
+    env:
+      TRAFFIC_HOST_DIR: /opt/flight-delay/traffic
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export the labelled live rounds with the deployed serving image
+        run: |
+          set -euo pipefail
+          container=$(docker ps -q --filter label=com.docker.compose.service=api | head -n 1)
+          test -n "$container" || { echo "The API container is not running on VM2"; exit 1; }
+          image=$(docker inspect -f '{{.Image}}' "$container")
+          out="$RUNNER_TEMP/rounds-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$out" && chmod 777 "$out"
+          # The checked-out export code runs on the serving image's dependencies.
+          docker run --rm --entrypoint python -w /work \
+            -v "$PWD:/work:ro" -v "$TRAFFIC_HOST_DIR:/traffic:ro" -v "$out:/out" \
+            "$image" -m src.data.rounds --traffic-dir /traffic \
+            --output /out/labelled_rounds.parquet \
+            --manifest /out/labelled_rounds.manifest.json
+          tee -a "$GITHUB_STEP_SUMMARY" < "$out/labelled_rounds.manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: labelled-rounds-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rounds-${{ github.run_id }}-${{ github.run_attempt }}/
+          retention-days: 7
+      - name: Remove the local export
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/rounds-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
   train:
+    needs: export-rounds
     # Applying promotion is reserved for main; validation runs may use any branch.
-    if: github.ref == 'refs/heads/main' || inputs.promotion != 'apply'
+    if: >-
+      !cancelled() &&
+      (needs.export-rounds.result == 'success' ||
+       (inputs.pipeline == 'fixed' && needs.export-rounds.result == 'skipped')) &&
+      (github.ref == 'refs/heads/main' || inputs.promotion != 'apply')
     runs-on: [self-hosted, linux, vm1]
     timeout-minutes: 360
     concurrency:
@@ -35,6 +80,7 @@ jobs:
     env:
       MLFLOW_TRACKING_URI: http://10.17.0.175:5000
       REGISTERED_MODEL: flight-delay-severity
+      CONTAINER: training-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,11 +93,13 @@ jobs:
         run: |
           docker run --rm --entrypoint python training:${{ github.sha }} -c '
           import yaml
-          c = yaml.safe_load(open("configs/config.yaml"))["training"]["fixed"]
+          config = yaml.safe_load(open("configs/config.yaml"))
+          c = config["training"]["fixed"]
           for key in ("threads", "container_memory_mb", "container_swap_mb", "host_reserve_mb"):
               print(key.upper() + "=" + str(c[key]))
+          print("DVC_HOST_DIR=" + config["continuous_training"]["dvc_host_dir"])
           ' >> "$GITHUB_ENV"
-          echo "WORK=$RUNNER_TEMP/fixed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          echo "WORK=$RUNNER_TEMP/${{ inputs.pipeline }}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - name: Check host memory reserve and record the starting state
         run: |
           set -euo pipefail
@@ -81,28 +129,30 @@ jobs:
             df -h "$RUNNER_TEMP" | tail -1
             echo "champion_before=$(model_alias champion) staging_before=$(model_alias staging)"
           } | tee "$WORK/evidence/host-start.txt"
+      - name: Start the host resource sampler
+        run: |
+          # Available RAM, container memory and swap, MLflow health, every 15 seconds.
+          nohup bash -c '
+            while sleep 15; do
+              id=$(docker inspect -f "{{.Id}}" "$CONTAINER" 2>/dev/null || true)
+              printf "%s mem_available_kb=%s container=%s swap_bytes=%s mlflow=%s\n" "$(date -u +%FT%TZ)" \
+                "$(awk "/MemAvailable:/ {print \$2}" /proc/meminfo)" \
+                "$(docker stats --no-stream --format "{{.MemUsage}}" "$CONTAINER" 2>/dev/null || echo -)" \
+                "$(cat /sys/fs/cgroup/system.slice/docker-$id.scope/memory.swap.current 2>/dev/null || echo -)" \
+                "$(curl -fsS -o /dev/null -w "%{http_code}" --max-time 5 "$MLFLOW_TRACKING_URI/health" || echo down)"
+            done
+          ' > "$WORK/evidence/host-samples.log" 2>&1 &
+          echo "SAMPLER=$!" >> "$GITHUB_ENV"
       - name: Run one fixed training and external evaluation
+        if: inputs.pipeline == 'fixed'
         env:
           PROFILE: ${{ inputs.profile }}
           SMOKE_DAYS: ${{ inputs.smoke_days }}
           PROMOTION: ${{ inputs.promotion }}
         run: |
           set -euo pipefail
-          # Host-side sampler: available RAM, container memory and swap, MLflow health.
-          (
-            while sleep 15; do
-              id=$(docker inspect -f '{{.Id}}' fixed-training-$GITHUB_RUN_ID 2>/dev/null || true)
-              printf '%s mem_available_kb=%s container=%s swap_bytes=%s mlflow=%s\n' "$(date -u +%FT%TZ)" \
-                "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" \
-                "$(docker stats --no-stream --format '{{.MemUsage}}' fixed-training-$GITHUB_RUN_ID 2>/dev/null || echo -)" \
-                "$(cat /sys/fs/cgroup/system.slice/docker-$id.scope/memory.swap.current 2>/dev/null || echo -)" \
-                "$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 5 "$MLFLOW_TRACKING_URI/health" || echo down)"
-            done
-          ) > "$WORK/evidence/host-samples.log" &
-          sampler=$!
-          trap 'kill $sampler 2>/dev/null || true' EXIT
           timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
-          "${timer[@]}" docker run --rm --name "fixed-training-$GITHUB_RUN_ID" \
+          "${timer[@]}" docker run --rm --name "$CONTAINER" \
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
@@ -115,6 +165,51 @@ jobs:
             --profile "$PROFILE" --smoke-days "$SMOKE_DAYS" --promotion "$PROMOTION" \
             2> >(tee "$WORK/evidence/training-stderr.log" >&2)
           echo "REPORT=$WORK/models/candidate/report.json" >> "$GITHUB_ENV"
+      - name: Download the labelled rounds
+        if: inputs.pipeline == 'continuous'
+        uses: actions/download-artifact@v4
+        with:
+          name: labelled-rounds-${{ github.run_id }}-${{ github.run_attempt }}
+          path: data/rounds
+      - name: Run the continuous training pipeline (dvc repro) and register
+        if: inputs.pipeline == 'continuous'
+        env:
+          PROFILE: ${{ inputs.profile }}
+          SMOKE_DAYS: ${{ inputs.smoke_days }}
+          PROMOTION: ${{ inputs.promotion }}
+        run: |
+          set -euo pipefail
+          # Persistent DVC cache and the vm1 remote, outside the cleaned checkout.
+          # Checkout, cache and run folder keep their host paths in the container,
+          # so the symlinked outputs also resolve on the host.
+          mkdir -p "$DVC_HOST_DIR/cache" "$DVC_HOST_DIR/remote"
+          timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
+          "${timer[@]}" docker run --rm --name "$CONTAINER" \
+            --user "$(id -u):$(id -g)" \
+            --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
+            --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
+            -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e PROFILE -e SMOKE_DAYS -e PROMOTION -e DVC_HOST_DIR -e WORK \
+            -v "$PWD:$PWD" -w "$PWD" \
+            -v "$DVC_HOST_DIR:$DVC_HOST_DIR" -v "$WORK:$WORK" \
+            training:${{ github.sha }} bash -euo pipefail -c '
+              if [[ "$PROFILE" == smoke ]]; then
+                python -c "import sys, yaml; p = \"configs/config.yaml\"; c = yaml.safe_load(open(p)); c[\"continuous_training\"][\"smoke_days\"] = int(sys.argv[1]); yaml.safe_dump(c, open(p, \"w\"), sort_keys=False)" "$SMOKE_DAYS"
+              fi
+              dvc config --local cache.dir "$DVC_HOST_DIR/cache"
+              dvc config --local cache.type symlink
+              dvc remote modify --local vm1 url "$DVC_HOST_DIR/remote"
+              dvc add data/rounds
+              dvc repro
+              dvc push --run-cache
+              python -m src.models.continuous register --promotion "$PROMOTION" \
+                --profile "$PROFILE" --output-dir "$WORK/registry"
+              cp dvc.lock data/rounds.dvc "$WORK/registry/"
+            ' 2> >(tee "$WORK/evidence/training-stderr.log" >&2)
+          echo "REPORT=$WORK/registry/report.json" >> "$GITHUB_ENV"
+      - name: Stop the host resource sampler
+        if: always()
+        run: kill "$SAMPLER" 2>/dev/null || true
       - name: Read promotion outcome
         id: result
         run: |
@@ -122,12 +217,14 @@ jobs:
           import json, os
           r = json.load(open(os.environ["REPORT"]))
           g, v = r["registry"], r["validation"]
-          print(f"profile={r['profile']} promotion={g['promotion_mode']}")
+          print(f"pipeline={r.get('pipeline', 'fixed')} profile={r['profile']} promotion={g['promotion_mode']}")
           print(f"run_id={g['run_id']} version={g['version']} alias={g['alias']}")
           print(f"macro_f1={v['macro_f1']:.6f} dummy={v['dummy_macro_f1']:.6f} support={v['support']}")
           print(f"comparison={json.dumps(g.get('comparison'))}")
           print(f"verification={json.dumps(g.get('verification'))}")
-          print(f"resources={json.dumps(r['resources'])}")
+          if "data_version" in r:
+              print(f"data_version={r['data_version']} dvc_lock_sha256={r['dvc']['dvc_lock_sha256']}")
+          print(f"resources={json.dumps(r.get('resources', r.get('stages')))}")
           PY
           python3 -c 'import json,os; r=json.load(open(os.environ["REPORT"])); print("promoted="+str(r["registry"]["promoted"]).lower())' >> "$GITHUB_OUTPUT"
       - name: Confirm champion is unchanged unless promotion was applied
@@ -142,9 +239,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fixed-training-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.pipeline }}-training-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.WORK }}/models/candidate/*.json
+            ${{ env.WORK }}/registry/*.json
+            ${{ env.WORK }}/registry/dvc.lock
+            ${{ env.WORK }}/registry/rounds.dvc
             ${{ env.WORK }}/evidence/
 
   deploy:

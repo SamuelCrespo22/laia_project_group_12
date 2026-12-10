@@ -308,3 +308,86 @@ a new retraining run does not claim to reconstruct the historical v4 weights.
 The airport snapshot is preserved in data/reference/airports.dat and checked
 against its original SHA-256. It is necessary to reconstruct the same local-to-UTC
 clocks independently of a Colab filesystem or an online lookup.
+
+## Continuous training on labelled rounds — Issue #48
+
+Continuous training starts from the champion's historical data and adds only the
+labelled leaderboard rounds, so that a difference against the champion comes
+from the rounds and not from a different historical period.
+
+**What the champion was trained on (checked on 10 December 2026).** Champion
+version 4 is the imported No-Drift refit `tr_v_t` (MLflow run
+`40f41e47d3c1468b9b0599a6963f64b0`, trial 66). Its bundle (`summary.json`,
+`sampling.json`, `fit.json`) records:
+
+- an initial 5% Leverage sample of the TrS block [2022-08-08, 2022-11-25),
+  extended with the V block [2022-11-25, 2023-02-15): the `tr_v` refit,
+  169,369 rows. This is the "train plus validation" final fit of the earlier
+  experiments: its V is an inner block of the official train split, and `tr_v`
+  was tested on the inner T block [2023-02-15, 2023-07-01);
+- the T block added on top: 125,367 rows, 294,736 in total, out of 5,894,739
+  eligible flights;
+- rates frozen at 2023-07-01. January to August 2022 is feature history only.
+
+No flight from July to December 2023 was trained on.
+
+**Interpretation of "2022–2023" in Issue #48.** It means the official training
+period, as used by the champion: January 2022 to June 2023, with the same blocks
+and 5% budget. The rest of 2023 stays out of training:
+
+- July to September 2023 is the official validation, the promotion set of the
+  fixed retraining (#43);
+- October to December 2023 is the reserved test of the technical report. No
+  continuous-training stage reads it.
+
+The rounds (February 2024) take the place of that period as new data.
+
+**Same data, not the same rows.** The `base_sample` stage rebuilds the
+champion's sample with the fixed-retraining code (#43): same blocks, seed 42,
+Leverage quotas and 5% budget. The fixed run 6 (`5089bb600fe14641a6f557dae413d1e5`)
+of that code matches version 4 exactly: 294,736 rows out of 5,894,739 eligible.
+The rows themselves cannot be reproduced:
+
+- the bundle of version 4 keeps only the T-block positions (`indices.npy`), so
+  the 169,369 earlier positions are lost;
+- run 6 shares 66,695 of the 125,367 T-block positions (53%).
+
+The historical period and population are therefore identical, but the sample is
+a new draw. Run 6, trained on that new draw, scored 0.6287 Macro-F1 on the
+official validation against 0.6277 for version 4. A gap of that size between
+candidate and champion can come from the sample alone.
+
+**Labelled rounds.**
+
+- `src.data.rounds` joins the live `/classify` inputs with their `/labels`. Rows
+  whose input does not parse or whose label is not a known class are dropped
+  and counted.
+- A flight served in several rounds counts once. Flights are matched to their
+  BTS row by service day, carrier, route, scheduled departure and flight number.
+  Flights without exactly one BTS row, or not completed in BTS, cannot be
+  replayed and are counted, not kept.
+- The round label is the target. Disagreements with the label derived from BTS
+  are counted in `rounds.json`.
+- Held-out set: the last `continuous_training.holdout.days` (7) flight days of
+  the rounds. The days before them are the training rounds. The held-out days
+  must start after the official training period, and rates freeze at their start.
+- Training rounds: `coreset.strategy: incremental` keeps the base sample and
+  adds a class-stratified Leverage sample of 5% of the mature training-round
+  flights, like each block of the fixed run. `append` would add them all.
+
+**Promotion without leakage.**
+
+- Candidate and champion are scored on the same held-out flights and labels.
+  Registration fails if the two population hashes differ.
+- Scoring refuses any bundle whose `rate_freeze_at` is later than the start of
+  the held-out days. This covers a later champion that may itself have trained
+  on newer rounds.
+- The candidate must strictly beat both Dummy and the champion in Macro-F1.
+
+**Data version.** The run records the sha256 of `dvc.lock`
+(`dvc.lock_sha256`), the md5 of the exported rounds (`data.version`) and the
+md5 of every stage dependency and output (`dvc.md5.*`). It also logs
+`dvc.lock`, `dvc.yaml` and `data/rounds.dvc` as artifacts. `dvc.lock` and
+`data/rounds.dvc` are produced inside the VM 1 job and are not committed. To
+recover the data of a run, take them from the run's `dvc/` artifacts and run
+`dvc pull` against the VM 1 remote.

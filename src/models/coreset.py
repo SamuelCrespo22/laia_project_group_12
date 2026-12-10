@@ -213,6 +213,23 @@ class FoldData:
         return pq.ParquetFile(output)
 
 
+def limit_days(days, boundaries, count):
+    """Keep the first ``count`` days of every block delimited by ``boundaries``."""
+    kept = []
+    for start, end in zip(boundaries, boundaries[1:]):
+        kept.extend(days[(days >= start) & (days < end)][:count])
+    return pd.DatetimeIndex(kept)
+
+
+def feature_plan(period, frozen):
+    """Replay plan of the frozen configuration; ``period`` ends where the rates freeze."""
+    return {
+        "period": period,
+        "feature_options": frozen["feature_options"],
+        "folds": frozen["history_folds"],
+    }
+
+
 def mature(path, cutoff):
     observed = pq.read_table(path, columns=["outcome_available"]).to_pandas()[
         "outcome_available"
@@ -237,8 +254,14 @@ def supplement(
     config,
     *,
     sampling_features=None,
+    fraction=None,
 ):
-    """Keep the original sample, adding Leverage rows only from the incoming block."""
+    """Keep the original sample, adding Leverage rows only from the incoming block.
+
+    By default the cumulative sample stays at 5% of every eligible flight seen
+    so far (the original rule). ``fraction`` instead adds that share of the
+    incoming block's eligible flights; 1 adds them all.
+    """
     output.mkdir(parents=True, exist_ok=True)
     names = (
         sampling_features or _json(Path("configs/sampling_features.json"))["features"]
@@ -257,9 +280,15 @@ def supplement(
             files.append(
                 (path, take_rows(path, eligible / path.name, rows, columns), rows)
             )
-    total = previous_total + sum(len(rows) for _, _, rows in files)
+    incoming = sum(len(rows) for _, _, rows in files)
+    total = previous_total + incoming
     existing = sum(pq.ParquetFile(path).metadata.num_rows for path in train)
-    budget = (round(total * 0.05) if not train else total // 20) - existing
+    if fraction is None:
+        budget = (round(total * 0.05) if not train else total // 20) - existing
+    elif 0 < fraction <= 1:
+        budget = round(incoming * fraction)
+    else:
+        raise ValueError("The block sampling fraction must be in (0, 1]")
     if budget < len(CLASSES):
         raise ValueError(f"O bloco só permite adicionar {budget} voos dentro dos 5%.")
     transform = output / "sampling_transform"
@@ -306,6 +335,7 @@ def supplement(
             "eligible": total,
             "previous": existing,
             "added": budget,
+            "fraction": fraction,
             "seed": config["seed"],
             "sampling_features": names,
             "source_files": [artifacts.file_identity(path) for path in source],

@@ -20,7 +20,13 @@ from src.data.temporal_split import (
 )
 from src.features.temporal_audit import FEATURE_SEMANTICS
 from src.models import artifacts
-from src.models.coreset import FoldData, enrich_sample, prepare_sample
+from src.models.coreset import (
+    FoldData,
+    enrich_sample,
+    feature_plan,
+    limit_days,
+    prepare_sample,
+)
 from src.models.dataset import eligible_training_days
 from src.models.evaluation import evaluate_bundle, measure
 from src.models.factory import fit_precomputed
@@ -172,14 +178,6 @@ def validate_fixed(config, frozen):
         raise ValueError("The frozen winner requires balanced class weights")
 
 
-def limit_days(days, boundaries, count):
-    """Keep the first ``count`` days of every block delimited by ``boundaries``."""
-    kept = []
-    for start, end in zip(boundaries, boundaries[1:]):
-        kept.extend(days[(days >= start) & (days < end)][:count])
-    return pd.DatetimeIndex(kept)
-
-
 def cgroup_memory_peak():
     """Peak memory of this container's cgroup, including page cache, if exposed."""
     for path in (
@@ -191,6 +189,53 @@ def cgroup_memory_peak():
         except (OSError, ValueError):
             continue
     return None
+
+
+def fit_bundle(features, frozen, plan, settings, config_path, airports, output, stages):
+    """One CPU XGBoost fit on the engineered sample, frozen into a serving bundle.
+
+    ``features`` are the per-day engineered files in date order. Rates and
+    vocabularies come from them only, and freeze at ``plan["period"]["end"]``.
+    ``stages`` receives the fitting and bundle measures. Returns the bundle,
+    its digest, the training rows and the fit cost.
+    """
+    model_dir = output / "fitted"
+    model_dir.mkdir()
+    with measure("cpu") as stages["fitting"]:
+        train_rows, cost = _fit(features, frozen, plan, settings, model_dir)
+    with measure("cpu") as stages["bundle"]:
+        bundle, digest = artifacts.build_feature_bundle(
+            output, model_dir, frozen, plan, config_path, airports
+        )
+    return bundle, digest, train_rows, cost
+
+
+def _fit(features, frozen, plan, settings, model_dir):
+    fold = FoldData(
+        features,
+        [],
+        frozen["catalog"]["original"],
+        model_dir,
+        settings["batch_size"],
+        freeze_at=plan["period"]["end"],
+    )
+    fold.load_into_ram(
+        frozen["features"],
+        training_only=True,
+        reserve_bytes=settings["memory_reserve_mb"] * 1024**2,
+    )
+    model, cost = fit_precomputed(
+        fold,
+        frozen["features"],
+        frozen["parameters"],
+        {"seed": settings["seed"], "device": "cpu"},
+        settings["threads"],
+    )
+    artifacts.save_model(model, model_dir / "model.joblib")
+    artifacts.write_json(model_dir / "fit.json", {"rows": fold.train_rows, "fit": cost})
+    del model
+    fold.resident = None
+    return fold.train_rows, cost
 
 
 def verification_rows(paths, bundle, count=500):
@@ -279,11 +324,7 @@ def run_fixed(
                     list(map(pd.Timestamp, settings["sampling_boundaries"])),
                     smoke_days,
                 )
-            plan = {
-                "period": periods["train"],
-                "feature_options": frozen["feature_options"],
-                "folds": frozen["history_folds"],
-            }
+            plan = feature_plan(periods["train"], frozen)
             sample_dir = output / "samples"
             sample_dir.mkdir()
             with measure("cpu") as stages["sampling"]:
@@ -307,39 +348,9 @@ def run_fixed(
                     airports,
                     output / "features",
                 )
-            model_dir = output / "fitted"
-            model_dir.mkdir()
-            with measure("cpu") as stages["fitting"]:
-                fold = FoldData(
-                    enriched,
-                    [],
-                    frozen["catalog"]["original"],
-                    model_dir,
-                    settings["batch_size"],
-                    freeze_at=periods["train"]["end"],
-                )
-                fold.load_into_ram(
-                    frozen["features"],
-                    training_only=True,
-                    reserve_bytes=settings["memory_reserve_mb"] * 1024**2,
-                )
-                model, cost = fit_precomputed(
-                    fold,
-                    frozen["features"],
-                    frozen["parameters"],
-                    {"seed": settings["seed"], "device": "cpu"},
-                    settings["threads"],
-                )
-                artifacts.save_model(model, model_dir / "model.joblib")
-                artifacts.write_json(
-                    model_dir / "fit.json", {"rows": fold.train_rows, "fit": cost}
-                )
-                del model
-                fold.resident = None
-            with measure("cpu") as stages["bundle"]:
-                bundle, digest = artifacts.build_feature_bundle(
-                    output, model_dir, frozen, plan, config_path, airports
-                )
+            bundle, digest, train_rows, cost = fit_bundle(
+                enriched, frozen, plan, settings, config_path, airports, output, stages
+            )
             validation_days = smoke_days if profile == "smoke" else None
 
             def evaluate(candidate):
@@ -359,7 +370,7 @@ def run_fixed(
                 "profile": profile,
                 "promotion_mode": promotion,
                 "fit": cost,
-                "train_rows": fold.train_rows,
+                "train_rows": train_rows,
                 "eligible": total,
                 "training_days": len(days),
                 "validation": validation,

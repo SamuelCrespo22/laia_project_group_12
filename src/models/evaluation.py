@@ -121,10 +121,22 @@ def evaluate(labels, predictions, probabilities, class_order, metadata=None):
 
 
 def evaluate_bundle(
-    bundle, source, validation, period, *, batch_size, threads, max_days=None
+    bundle,
+    source,
+    validation,
+    period,
+    *,
+    batch_size,
+    threads,
+    max_days=None,
+    targets=None,
 ):
     """Replay the official validation through ``bundle``; ``max_days`` keeps the
-    first days only (smoke runs). The population hash identifies the rows scored."""
+    first days only (smoke runs). The population hash identifies the rows scored.
+
+    ``targets`` replaces the eligible validation flights with explicit ones:
+    {service day: (raw positions, class codes)}, for example held-out labelled
+    rounds. Their labels replace the labels derived from ``source``."""
     import hashlib
     import json
 
@@ -153,14 +165,23 @@ def evaluate_bundle(
     class_counts = np.asarray(read_json(bundle / "transform.json")["class_counts"])
     prior = class_counts / class_counts.sum()
     population = hashlib.sha256()
-    days = eligible_training_days(validation, batch_size)
+    days = (
+        eligible_training_days(validation, batch_size)
+        if targets is None
+        else pd.DatetimeIndex(sorted(targets))
+    )
     if max_days is not None:
         days = days[:max_days]
     order = np.asarray(CLASSES)
     for day in days:
         if not pd.Timestamp(period["start"]) <= day < pd.Timestamp(period["end"]):
             raise ValueError("Validation contains rows outside the official window")
-        frame = labelled_day(replay, day)
+        if targets is None:
+            frame = labelled_day(replay, day)
+        else:
+            positions, labels = targets[day]
+            frame = labelled_day(replay, day, positions=np.asarray(positions))
+            frame["delay_severity"] = np.asarray(labels, dtype="int8")
         population.update(str(day.date()).encode())
         population.update(frame.raw_position.to_numpy(dtype="<i8").tobytes())
         population.update(frame.delay_severity.to_numpy(dtype="i1").tobytes())

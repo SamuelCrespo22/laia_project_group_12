@@ -1,0 +1,221 @@
+# Issue 5.2: continuous training on the labelled live rounds.
+#
+#   dvc add data/rounds   # snapshot exported by python -m src.data.rounds
+#   dvc repro             # reruns only stages whose code, data or params changed
+#   python -m src.models.continuous register --promotion dry-run
+#
+# Paths and settings come from configs/config.yaml (continuous_training) and
+# the frozen configuration from configs/feature_selection.yaml. Every stage is
+# python -m src.models.continuous <stage>; docs/training.md explains them.
+vars:
+  - configs/config.yaml:continuous_training,data
+
+stages:
+  # Official 2022-2023 temporal splits (Issue 1.5), published to a fixed run.
+  splits:
+    cmd: python -m src.models.continuous splits
+    deps:
+      - ${data.raw_dir}
+      - src/data/temporal_split.py
+    params:
+      - configs/config.yaml:
+          - temporal_split
+    outs:
+      - data/processed/runs/${continuous_training.splits.run_id}
+      - ${continuous_training.splits.manifest_path}
+
+  # BTS months that the round days read: their own and the previous one.
+  months:
+    cmd: python -m src.models.continuous months
+    deps:
+      - ${continuous_training.rounds.output_path}
+      - src/models/continuous.py
+    outs:
+      - ${continuous_training.workspace}/months.json
+
+  # Those BTS partitions, copied from data/raw or fetched like serving does.
+  context:
+    cmd: python -m src.models.continuous context
+    deps:
+      - ${continuous_training.workspace}/months.json
+      - ${data.raw_dir}/manifest.json
+      - scripts/ingest_bts.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - ingestion.chunk_size
+    outs:
+      - ${continuous_training.workspace}/context
+
+  # Round flights matched to their BTS rows; the latest days are held out.
+  rounds:
+    cmd: python -m src.models.continuous rounds
+    deps:
+      - ${continuous_training.rounds.output_path}
+      - ${continuous_training.workspace}/context
+      - data/reference/airports.dat
+      - src/models/continuous.py
+      - src/features/replay.py
+      - src/data/preprocessor.py
+    params:
+      - configs/config.yaml:
+          - continuous_training.holdout
+          - continuous_training.smoke_days
+          - target
+          - temporal_split.train
+    outs:
+      - ${continuous_training.workspace}/rounds.parquet
+    metrics:
+      - ${continuous_training.workspace}/rounds.json
+
+  # Incremental Leverage coreset of 2022-2023, as in the fixed retraining.
+  base_sample:
+    cmd: python -m src.models.continuous base_sample
+    deps:
+      - data/processed/runs/${continuous_training.splits.run_id}
+      - ${continuous_training.splits.manifest_path}
+      - data/reference/airports.dat
+      - src/features
+      - src/data/preprocessor.py
+      - src/data/contract.py
+      - src/models/coreset.py
+      - src/models/dataset.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - training.seed
+          - training.fixed.sampling_boundaries
+          - training.fixed.batch_size
+          - continuous_training.smoke_days
+          - target
+          - temporal_split.train
+      - configs/feature_selection.yaml:
+          - fixed_model.sampling_features
+          - fixed_model.feature_options
+          - fixed_model.history_folds
+          - fixed_model.catalog
+    outs:
+      - ${continuous_training.workspace}/base_samples
+
+  # The 217 frozen features of that coreset.
+  base_features:
+    cmd: python -m src.models.continuous base_features
+    deps:
+      - ${continuous_training.workspace}/base_samples
+      - data/processed/runs/${continuous_training.splits.run_id}
+      - ${continuous_training.splits.manifest_path}
+      - data/reference/airports.dat
+      - src/features
+      - src/data/preprocessor.py
+      - src/data/contract.py
+      - src/models/coreset.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - target
+          - temporal_split.train
+      - configs/feature_selection.yaml:
+          - fixed_model.features
+          - fixed_model.feature_options
+          - fixed_model.history_folds
+          - fixed_model.catalog
+    outs:
+      - ${continuous_training.workspace}/base_features
+
+  # The training rounds added to the coreset (coreset.strategy).
+  rounds_sample:
+    cmd: python -m src.models.continuous rounds_sample
+    deps:
+      - ${continuous_training.workspace}/rounds.parquet
+      - ${continuous_training.workspace}/rounds.json
+      - ${continuous_training.workspace}/context
+      - ${continuous_training.workspace}/base_samples
+      - data/reference/airports.dat
+      - src/features
+      - src/data/preprocessor.py
+      - src/data/contract.py
+      - src/models/coreset.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - continuous_training.coreset
+          - training.seed
+          - training.fixed.batch_size
+          - target
+      - configs/feature_selection.yaml:
+          - fixed_model.sampling_features
+          - fixed_model.feature_options
+          - fixed_model.history_folds
+          - fixed_model.catalog
+    outs:
+      - ${continuous_training.workspace}/round_samples
+
+  # The 217 frozen features of the sampled rounds, with the rounds' labels.
+  rounds_features:
+    cmd: python -m src.models.continuous rounds_features
+    deps:
+      - ${continuous_training.workspace}/round_samples
+      - ${continuous_training.workspace}/rounds.parquet
+      - ${continuous_training.workspace}/context
+      - data/reference/airports.dat
+      - src/features
+      - src/data/preprocessor.py
+      - src/data/contract.py
+      - src/models/coreset.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - target
+      - configs/feature_selection.yaml:
+          - fixed_model.features
+          - fixed_model.feature_options
+          - fixed_model.history_folds
+          - fixed_model.catalog
+    outs:
+      - ${continuous_training.workspace}/round_features
+
+  # One CPU XGBoost fit, frozen into a serving bundle. The bundle embeds the
+  # source tree, so any change under src/ refits.
+  train:
+    cmd: python -m src.models.continuous train
+    deps:
+      - ${continuous_training.workspace}/base_features
+      - ${continuous_training.workspace}/round_features
+      - ${continuous_training.workspace}/rounds.json
+      - data/reference/airports.dat
+      - src
+    params:
+      - configs/config.yaml:
+          - training.seed
+          - training.fixed.threads
+          - training.fixed.batch_size
+          - training.fixed.memory_reserve_mb
+          - target
+          - temporal_split.train
+      - configs/feature_selection.yaml:
+          - fixed_model.features
+          - fixed_model.parameters
+          - fixed_model.feature_options
+          - fixed_model.history_folds
+          - fixed_model.catalog
+    outs:
+      - ${continuous_training.model_dir}/candidate
+
+  # Candidate metrics on the held-out rounds (the champion is scored on the
+  # same flights by `register`, outside DVC).
+  evaluate:
+    cmd: python -m src.models.continuous evaluate
+    deps:
+      - ${continuous_training.model_dir}/candidate
+      - ${continuous_training.workspace}/rounds.parquet
+      - ${continuous_training.workspace}/rounds.json
+      - ${continuous_training.workspace}/context
+      - src/features
+      - src/models/evaluation.py
+      - src/models/continuous.py
+    params:
+      - configs/config.yaml:
+          - training.fixed.batch_size
+          - training.fixed.threads
+    metrics:
+      - ${continuous_training.model_dir}/holdout.json

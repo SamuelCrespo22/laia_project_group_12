@@ -14,8 +14,9 @@ tsfresh==0.21.2
 psutil>=6,<8
 tzdata==2026.5
 
-# Experiment tracking
+# Experiment tracking and data versioning (continuous training runs dvc repro)
 mlflow>=3.18.0,<4.0.0
+dvc>=3.40,<4
 
 # Configuration and utilities
 pyyaml>=6.0.1

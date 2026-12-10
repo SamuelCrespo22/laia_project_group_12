@@ -20,6 +20,7 @@ tsfresh>=0.21.0,<0.22.0
 mlflow>=3.18.0,<4.0.0  # Same major version as the VM 1 server (ghcr.io/mlflow/mlflow:v3.18.0)
 sqlalchemy>=2.0.0,<2.1.0  # MLflow 2 SQL stores do not import with SQLAlchemy 2.1
 dvc>=3.40.0
+dvc-ssh>=4  # dvc pull/push with the vm1 remote over SSH (DEI VPN)
 
 # API Serving & Validation
 fastapi>=0.110.0

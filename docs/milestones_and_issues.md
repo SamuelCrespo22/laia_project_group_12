@@ -27,7 +27,7 @@ form everywhere.
 | Reproducible preprocessing (3A) | Done | `src/data/`, `docs/data_decisions.md` |
 | Experiment tracking and registry with promotion (3A, 6A) | Done | MLflow 3.18 on VM 1, aliases `staging` and `champion`, nightly backups (`scripts/backup_mlflow.sh`, #41) |
 | Git and GitHub (3A, 6A) | Done | Feature branches, PRs, required `lint-and-test` check |
-| DVC (3A, bonus) | Missing | #48, together with continuous training |
+| DVC (3A, bonus) | In progress | #48, together with continuous training: `dvc.yaml` and the VM 1 remote on `feature/5.2-dvc-continuous-training`, not yet run on the VMs |
 | Automated testing in GitHub Actions (3B) | Done | `ci_cd.yml`: jobs `lint-and-test` and `docker-integration` on every push and pull request |
 | Automated **training** in GitHub Actions (3B, 6A) | **Not on `main` yet** | Experiments run in Colab; the automated path is the VM 1 retraining (3.4). The VM 1 runner exists and `training.yml` on `main` targets it (`vm1` label, PR #59), but that version still has no data in the image and `src.models.train` ignores `EXPERIMENT_NAME`/`DATA_PATH`. The working retraining, which passed on VM 1 on 8 and 9 Dec, is on `feature/3.4-vm1-retraining` |
 | Inference service in Docker (3B) | Done | `docker/Dockerfile`, image on GHCR per commit |
@@ -39,7 +39,7 @@ form everywhere.
 | Input feature drift detection (3C) | Done | `src/monitoring/drift.py`: PSI per round and day against train flights of the same calendar slice, limits calibrated on Jul–Dec 2023 (`docs/data_decisions.md`); label shift per airline and airport in the performance report (PR #56) |
 | Alerting strategy, defined and demonstrated (3C) | **Missing** | 4.4; `prometheus.yml` has no rules |
 | System monitoring dashboard (4, 6A) | Done | Prometheus and Grafana on VM 2 (#22) |
-| Continuous training (bonus) | Missing | 5.2 |
+| Continuous training (bonus) | In progress | 5.2: pipeline and tests on `feature/5.2-dvc-continuous-training`; end-to-end run on the VMs pending |
 | Technical report (6A) | **Missing** | 5.3 |
 | Self- and peer-assessment (6A) | **Missing** | 5.4 |
 
@@ -101,8 +101,8 @@ Grafana; 4.4 writes its alert rules on them.
 
 | Id | Work | GitHub | Status | Done when |
 | :--- | :--- | :--- | :--- | :--- |
-| 5.1 | DVC (bonus), together with 5.2 | #48 | Not started | `dvc.yaml` stages over the existing scripts (`data/raw` stays in Git LFS as a dependency); the labelled evaluation rounds are added to a DVC-tracked dataset with its remote on VM 1; the retraining workflow runs `dvc repro` and `dvc push`, and the MLflow run records the data version |
-| 5.2 | Continuous training (bonus) | #48 | Not started | A drift or degradation alert triggers `training.yml` on VM 1, which retrains the chosen configuration on 2022–2023 plus the labelled rounds; the new model is promoted only if it beats the champion (rule in `docs/training.md`) |
+| 5.1 | DVC (bonus), together with 5.2 | #48 | In progress on `feature/5.2-dvc-continuous-training`: `dvc.yaml`, the `vm1` remote and the run's data-version tags are in place and tested; not yet run on the VMs | `dvc.yaml` stages over the existing scripts (`data/raw` stays in Git LFS as a dependency); the labelled evaluation rounds are added to a DVC-tracked dataset with its remote on VM 1; the retraining workflow runs `dvc repro` and `dvc push`, and the MLflow run records the data version |
+| 5.2 | Continuous training (bonus) | #48 | In progress on the same branch: manual `training.yml` dispatch (`pipeline: continuous`) and promotion on the held-out rounds, tested; the alert trigger waits for #47; no end-to-end run on the VMs yet | A drift or degradation alert triggers `training.yml` on VM 1, which retrains the chosen configuration on 2022–2023 plus the labelled rounds; the new model is promoted only if it beats the champion (rule in `docs/training.md`) |
 | 5.3 | Technical report | #49 | Not started | PDF with the five essay sections: dataset and preprocessing, model and training, MLOps pipeline, monitoring and drift, results and challenges |
 | 5.4 | Assessments and defenses | #50 | Not started | Self-assessment and peer assessment written; every member can explain every component |
 

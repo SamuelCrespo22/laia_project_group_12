@@ -413,11 +413,18 @@ def _stage_metrics(report):
 
 
 def coreset_sha256(samples):
-    """One identifier over every persisted coreset position file, in path order."""
+    """One identifier over every persisted coreset position file, in path order.
+
+    ``samples`` is one directory, or a list of them hashed in the given order."""
     digest = hashlib.sha256()
-    for path in sorted(Path(samples).rglob("*.npy")):
-        digest.update(path.relative_to(samples).as_posix().encode())
-        digest.update(path.read_bytes())
+    for index, root in enumerate(
+        [samples] if isinstance(samples, (str, Path)) else samples
+    ):
+        root = Path(root)
+        for path in sorted(root.rglob("*.npy")):
+            name = path.relative_to(root).as_posix()
+            digest.update((name if index == 0 else f"{index}/{name}").encode())
+            digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
@@ -456,12 +463,24 @@ def register_fixed_candidate(
     alias=STAGING_ALIAS,
     profile="full",
     verification_rows=None,
+    strategy="fixed",
+    experiment=None,
+    samples=None,
+    tags=None,
+    params=None,
+    extra_artifacts=(),
+    version_tags=None,
 ):
     """Stage the candidate, then compare the resolved incumbent on the same rows.
 
     ``promotion`` is ``disabled`` (no comparison), ``dry-run`` (evaluate the
     champion on the candidate's population and report the decision without
     touching the ``champion`` alias) or ``apply`` (move ``champion`` on success).
+
+    The fixed retraining uses the defaults. Continuous training passes its
+    ``strategy`` and ``experiment``, the coreset ``samples`` directories, extra
+    run ``tags`` and ``params`` (overriding the fixed ones), ``extra_artifacts``
+    as (path, artifact directory) pairs and ``version_tags`` for the version.
     """
     if promotion not in PROMOTION_MODES:
         raise ValueError(f"Promotion mode must be one of {PROMOTION_MODES}")
@@ -470,7 +489,7 @@ def register_fixed_candidate(
     tracking = config["mlflow"]
     name = tracking["registered_model_name"]
     client = MlflowClient()
-    experiment = config["training"]["fixed"]["experiment_name"]
+    experiment = experiment or config["training"]["fixed"]["experiment_name"]
     if profile != "full":
         experiment += f"/{profile}"
     mlflow.set_experiment(experiment)
@@ -482,11 +501,12 @@ def register_fixed_candidate(
         registered = client.create_registered_model(name)
     incumbent = registered.aliases.get("champion")
     frozen = json.loads((bundle / "frozen.json").read_text())
-    coreset = coreset_sha256(output / "samples")
-    with mlflow.start_run(run_name=f"fixed-retraining-{profile}") as run:
+    samples = [Path(path) for path in (samples or [output / "samples"])]
+    coreset = coreset_sha256(samples)
+    with mlflow.start_run(run_name=f"{strategy}-retraining-{profile}") as run:
         mlflow.set_tags(
             {
-                "training_strategy": "fixed",
+                "training_strategy": strategy,
                 "run_profile": profile,
                 "promotion_mode": promotion,
                 "bundle_sha256": digest,
@@ -501,6 +521,7 @@ def register_fixed_candidate(
                 or "unknown",
                 "feature_semantics": report["feature_semantics"],
                 "champion_at_start": str(incumbent),
+                **(tags or {}),
             }
         )
         mlflow.log_params(
@@ -521,6 +542,7 @@ def register_fixed_candidate(
                 "train_rows": report["train_rows"],
                 "eligible_rows": report["eligible"],
                 "profile": profile,
+                **(params or {}),
             }
         )
         mlflow.log_metrics(
@@ -545,13 +567,19 @@ def register_fixed_candidate(
         )
         mlflow.log_artifact(config["training"]["fixed"]["winner_config"], "config")
         mlflow.log_artifact(str(output / "report.json"))
-        for path in sorted((output / "samples").rglob("*")):
-            if path.suffix in {".json", ".npy"}:
-                mlflow.log_artifact(
-                    str(path),
-                    "sampling/"
-                    + path.parent.relative_to(output / "samples").as_posix(),
-                )
+        for path, directory in extra_artifacts:
+            mlflow.log_artifact(str(path), directory)
+        for root in samples:
+            # One folder per sample directory, so their sample.json files coexist.
+            prefix = "sampling" if len(samples) == 1 else f"sampling/{root.name}"
+            for path in sorted(root.rglob("*")):
+                if path.suffix in {".json", ".npy"}:
+                    mlflow.log_artifact(
+                        str(path),
+                        (
+                            prefix + "/" + path.parent.relative_to(root).as_posix()
+                        ).rstrip("/."),
+                    )
         with TemporaryDirectory() as temporary:
             model_path = Path(temporary) / "model"
             mlflow.pyfunc.save_model(
@@ -569,9 +597,10 @@ def register_fixed_candidate(
             run.info.run_id,
             tags={
                 "bundle_sha256": digest,
-                "training_strategy": "fixed",
+                "training_strategy": strategy,
                 "run_profile": profile,
                 "coreset_sha256": coreset,
+                **(version_tags or {}),
             },
         )
         if candidate.status != "READY":

@@ -483,6 +483,85 @@ smoke profile completed earlier in run 48119587669 (version 5 under
 An applied promotion and the VM2 installation have not been executed on the
 VMs: `apply` is accepted only on `main`, so they can run only after merge.
 
+## Issue #48 — continuous training on labelled rounds
+
+Continuous training retrains the frozen configuration of the fixed retraining on
+the champion's 2022-2023 data plus the labelled leaderboard rounds. The data
+choices, and how they were checked against champion version 4, are in
+[data decisions](data_decisions.md#continuous-training-on-labelled-rounds--issue-48).
+
+### Running it
+
+On VM 1, dispatch `training.yml` with `pipeline: continuous`, a `profile`
+(`smoke` or `full`) and a `promotion` mode (`dry-run` by default; `apply` only
+on `main`). A drift or degradation alert does not dispatch it yet; that waits
+for the alert rules (#47).
+
+1. The `export-rounds` job runs on VM 2, where the traffic log lives. It runs
+   `python -m src.data.rounds` from the checked-out code in the deployed serving
+   image, and hands `labelled_rounds.parquet` and its manifest to VM 1 as a
+   workflow artifact, kept for 7 days.
+2. The `train` job on VM 1 puts them in `data/rounds`, then runs
+   `dvc add data/rounds`, `dvc repro` and `dvc push --run-cache`, all inside the
+   training image. The DVC cache and the `vm1` remote live in
+   `continuous_training.dvc_host_dir` (`/home/mlops/dvc`), outside the cleaned
+   checkout.
+3. `python -m src.models.continuous register` registers the candidate and
+   applies the promotion rule. It runs outside DVC, because it writes to MLflow
+   and compares against whichever champion is current.
+
+Locally, with the rounds already exported to `data/rounds`, run the same three
+commands: `dvc add data/rounds`, `dvc repro` and
+`python -m src.models.continuous register --promotion dry-run`.
+
+### Stages
+
+Each stage of `dvc.yaml` is `python -m src.models.continuous <stage>`. DVC reruns
+only the stages whose code, data or parameters changed.
+
+| Stage | Output |
+|---|---|
+| `splits` | Official temporal splits, published to the fixed run `continuous` |
+| `months` | BTS months the round days read: their own and the previous one |
+| `context` | Those BTS months, copied from `data/raw` when verified, otherwise fetched as serving does |
+| `rounds` | Round flights matched to their BTS rows, split into training and held-out days (`rounds.json`) |
+| `base_sample` | The champion's 2022-2023 coreset, rebuilt with the fixed-retraining sampler |
+| `base_features` | The 217 frozen features of that coreset |
+| `rounds_sample` | Training-round flights added to the coreset (`coreset.strategy`) |
+| `rounds_features` | Their 217 features, with the round labels as targets |
+| `train` | One CPU XGBoost fit, frozen into a serving bundle; rates freeze at the held-out start |
+| `evaluate` | Candidate metrics on the held-out rounds (`holdout.json`, a DVC metric) |
+
+### Registry and promotion
+
+The candidate registers as `staging` (`smoke-test` for a smoke run) in the
+experiment `flight-delay/continuous-training`, through the same
+`register_fixed_candidate` as the fixed retraining. Promotion downloads the
+champion's bundle and scores it on the same held-out flights and labels. The
+candidate must strictly beat both Dummy and the champion in Macro-F1. Any bundle
+whose training cutoff is later than the held-out start is refused.
+
+Besides what a fixed run logs, the run records:
+
+- **Tags:** `training_strategy=continuous`, `dvc.lock_sha256`, `data.version`
+  (md5 of the rounds), `dvc.md5.*` for every stage dependency and output, and
+  the held-out start and end.
+- **Parameters:** rounds fraction, number of sampled and training-round
+  flights, and held-out days and flights.
+- **Artifacts:** `dvc/` (`dvc.lock`, `dvc.yaml`, `data/rounds.dvc`,
+  `dvc-versions.json`), `data/rounds.json`, `evaluation/holdout.json`, and
+  `sampling/base_samples` and `sampling/round_samples`.
+
+The model version carries `data_version`, `dvc_lock_sha256` and
+`smoke_request`: one held-out flight that `deploy_model.sh` sends to the API
+after installing the model.
+
+### Evidence
+
+Tests: `tests/test_continuous.py` and `tests/test_rounds.py` run every stage on
+synthetic data, and run registration against a local SQLite MLflow. No run on
+the VMs is recorded yet.
+
 
 ## Experimental and operational pipelines
 

@@ -188,6 +188,19 @@ class Replay:
         self.source_bytes += int(rows.memory_usage(index=False, deep=True).sum())
         return rows
 
+    def service_rows(self, day):
+        """The history rows read for ``day`` and its own rows, whose order defines
+        the positional indices that ``day`` selects and returns."""
+        day = pd.Timestamp(day)
+        if day != day.normalize() or day.tz is not None or day < self.start:
+            raise ValueError("Expected a covered local service day")
+        start = history_day_start(self.start, day)
+        raw = self.read(start, day + pd.Timedelta(days=1), list(REPLAY_COLUMNS))
+        raw_day = raw.loc[raw.FL_DATE.eq(day)].reset_index(drop=True)
+        if raw_day.empty:
+            raise NoServiceRows(str(day.date()))
+        return raw, raw_day
+
     def day(
         self,
         day,
@@ -203,14 +216,9 @@ class Replay:
         The evaluation harness can supply eligibility from labels separately.
         """
         day = pd.Timestamp(day)
-        if day != day.normalize() or day.tz is not None or day < self.start:
-            raise ValueError("Expected a covered local service day")
+        raw, raw_day = self.service_rows(day)
         boundary = self.block_end(day)
         start = history_day_start(self.start, day)
-        raw = self.read(start, day + pd.Timedelta(days=1), list(REPLAY_COLUMNS))
-        raw_day = raw.loc[raw.FL_DATE.eq(day)].reset_index(drop=True)
-        if raw_day.empty:
-            raise NoServiceRows(str(day.date()))
         positions = (
             np.arange(len(raw_day)) if select is None else np.asarray(select(raw_day))
         )

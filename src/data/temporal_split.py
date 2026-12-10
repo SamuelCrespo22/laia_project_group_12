@@ -214,8 +214,13 @@ def count_classes(table):
     return counts, total
 
 
-def build_splits(config_path="configs/config.yaml"):
-    """Stream raw Parquet files into three temporal datasets."""
+def build_splits(config_path="configs/config.yaml", *, run_id=None, manifest_path=None):
+    """Stream raw Parquet files into three temporal datasets.
+
+    By default every call publishes a new run directory. A fixed ``run_id``
+    replaces that run in place, so a DVC stage always writes the same path;
+    ``manifest_path`` then publishes its manifest apart from the official one.
+    """
     config = load_split_config(config_path)
 
     with Path(config_path).open(encoding="utf-8") as file:
@@ -241,7 +246,8 @@ def build_splits(config_path="configs/config.yaml"):
     runs_dir = output_dir / "runs"
     runs_dir.mkdir(parents=True, exist_ok=True)
 
-    run_id = uuid.uuid4().hex
+    replace = run_id is not None
+    run_id = run_id or uuid.uuid4().hex
     final_run_dir = runs_dir / run_id
 
     temp_dir = Path(tempfile.mkdtemp(prefix=".temporal_splits_", dir=runs_dir))
@@ -340,6 +346,8 @@ def build_splits(config_path="configs/config.yaml"):
                 )
 
         # Publish the complete run as an immutable directory.
+        if replace and final_run_dir.exists():
+            shutil.rmtree(final_run_dir)
         temp_dir.rename(final_run_dir)
 
         manifest = {
@@ -358,8 +366,12 @@ def build_splits(config_path="configs/config.yaml"):
             ),
         }
 
-        manifest_path = output_dir / "temporal_split_manifest.json"
-        temporary_manifest = output_dir / (f".temporal_split_manifest_{run_id}.tmp")
+        manifest_path = Path(
+            manifest_path or output_dir / "temporal_split_manifest.json"
+        )
+        temporary_manifest = manifest_path.parent / (
+            f".temporal_split_manifest_{run_id}.tmp"
+        )
 
         with temporary_manifest.open("w", encoding="utf-8") as file:
             json.dump(manifest, file, indent=2)

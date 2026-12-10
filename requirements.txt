@@ -49,6 +49,6 @@ pip-audit>=2.9
 uv>=0.12
 
 # Exploration / Jupyter (Optional for notebooks)
-jupyterlab>=4.1.0
+jupyterlab>=4.6.7
 matplotlib>=3.8.0
 polars>=1.23.0,<2.0.0

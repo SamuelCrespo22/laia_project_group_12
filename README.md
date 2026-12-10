@@ -49,7 +49,6 @@ notebooks/          EDA
 scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
-src/analysis/       EDA helpers
 src/models/         Training, experiments and MLflow tracking
 src/monitoring/     Prometheus metrics, traffic log, delayed-label evaluation
 tests/              pytest suite on synthetic fixtures

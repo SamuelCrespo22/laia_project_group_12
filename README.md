@@ -36,19 +36,23 @@ for the status and the plan.
 | [docs/docker_packaging.md](docs/docker_packaging.md) | Images, Compose stack, VM operations and MLflow backups |
 | [docs/training.md](docs/training.md) | Training decisions and validation |
 | [docs/nodrift-deployment.md](docs/nodrift-deployment.md) | No-Drift model serving and deployment (Portuguese) |
+| [docs/nodrift-mlflow.md](docs/nodrift-mlflow.md) | No-Drift import into MLflow (Portuguese) |
+| [docs/nodrift-replay.md](docs/nodrift-replay.md) | No-Drift replay validation (Portuguese) |
+| [docs/nodrift-temporal-audit.md](docs/nodrift-temporal-audit.md) | No-Drift temporal audit and monthly evaluation (Portuguese) |
 | [docs/milestones_and_issues.md](docs/milestones_and_issues.md) | Roadmap |
 
 ## Repository
 
 ```text
 .github/workflows/  CI, Docker CI, CD and manual training
-configs/config.yaml All project parameters
+configs/            All project parameters, the modular overlay and the No-Drift MLflow requirements
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
-notebooks/          EDA
-scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test
+notebooks/          EDA and live drift analysis
+scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test, No-Drift import, validation and audit
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
+src/features/       No-Drift features, replay and temporal audit
 src/models/         Training, experiments and MLflow tracking
 src/monitoring/     Prometheus metrics, traffic log, delayed-label evaluation
 tests/              pytest suite on synthetic fixtures
@@ -119,7 +123,8 @@ monitoring. Inputs are stored only for live traffic.
 
 `GET /health` reports the service status and the loaded model. The service does
 not start without a model. `MODEL_PATH` selects the file, by default
-`models/model.joblib`.
+`models/model.joblib`; `MODEL_NAME` and `MODEL_VERSION`, set by the deployment,
+name it.
 
 `GET /metrics` serves Prometheus metrics: request rate, latency and errors per
 endpoint, and per mode the classes returned, fallbacks, discarded values, batch
@@ -131,9 +136,10 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 
 | Workflow | Trigger | What it does |
 | :--- | :--- | :--- |
-| `ci_cd.yml` | Every push and pull request | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack). On a push to `main` only, `publish-image` then publishes the serving and training images to GHCR, tagged with the commit SHA, and `deploy-vm2` deploys the serving image to VM 2 |
+| `ci.yml` | Pull requests and pushes to `main` | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack) |
+| `cd.yml` | `ci.yml` succeeded on a push to `main` | `publish-image` publishes the serving and training images of the tested commit to GHCR, tagged with its SHA, then `deploy-vm2` deploys the serving image to VM 2 |
 | `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot
-(`.github/dependabot.yml`) proposes weekly updates for the actions, the base
-images and the Python dependencies.
+(`.github/dependabot.yml`) proposes weekly updates for the actions, new digests
+of the Python 3.12 base image and the Python dependencies.

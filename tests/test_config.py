@@ -1,8 +1,8 @@
-"""The shipped configs/config.yaml, checked before anything reads it in production.
+"""The shipped configs, checked before anything reads them in production.
 
 The loaders validate their own sections; these tests also cover the serving and
-monitoring sections, which only the API and the cron jobs read, and the
-references between sections.
+monitoring sections, which only the API and the cron jobs read, the references
+between sections, and the configs/modular.yaml overlay.
 """
 
 import pytest
@@ -11,6 +11,8 @@ import yaml
 from src.api.app import serving_settings
 from src.data.preprocessor import CLASSES, DEFAULT_CONFIG_PATH, load_config
 from src.data.temporal_split import load_split_config
+from src.models.factory import create_model
+from src.models.search import ablations
 
 
 @pytest.fixture(scope="module")
@@ -59,3 +61,24 @@ def test_performance_limits_are_consistent(config):
     assert performance["window_days"] >= 1
     assert performance["label_shift"]["min_flights"] > 0
     assert performance["label_shift"]["psi_limit"] > 0
+
+
+def test_eda_uses_the_training_thresholds(config):
+    eda = config["eda"]["arrival_delay_thresholds_minutes"]
+    target = config["target"]["thresholds"]
+    assert eda == {
+        "moderate": target["on_time_max"],
+        "severe": target["moderate_delay_max"],
+    }
+
+
+def test_modular_overlay_builds_every_candidate():
+    overlay = yaml.safe_load(
+        (DEFAULT_CONFIG_PATH.parent / "modular.yaml").read_text(encoding="utf-8")
+    )
+    assert set(overlay) == {"training"}
+    training = overlay["training"]
+    candidates = ablations(training["ablations"])
+    candidates += training["search"]["references"].values()
+    for experiment in candidates:
+        create_model(experiment, load_config(), 42, 1, CLASSES)

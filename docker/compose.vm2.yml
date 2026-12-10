@@ -1,6 +1,3 @@
-# DEI VM 2: inference API, using the image published by the CD workflow,
-# with Prometheus (port 9090) and Grafana (port 3000) monitoring it.
-# IMAGE_TAG is the full commit SHA of a commit on main.
 services:
   api:
     image: ghcr.io/samuelcrespo22/laia_project_group_12-serving:${IMAGE_TAG:?Set IMAGE_TAG to a commit SHA on main}

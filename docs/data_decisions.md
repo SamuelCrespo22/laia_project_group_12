@@ -93,7 +93,9 @@ calendar and distance values match the BTS values.
 ## EDA findings (#2)
 
 - **Target:** 79.18% `on_time`, 13.89% `moderate_delay`, 6.93% `severe_delay`. The
-  thresholds come from the essay.
+  thresholds come from the essay. The notebook reads its own copy
+  (`eda.arrival_delay_thresholds_minutes`); `tests/test_config.py` keeps it
+  equal to `target.thresholds`.
 - **Missing values:** `ARR_DELAY` is absent for all cancelled and diverted flights
   and for only two others, which supports excluding rather than imputing.
 - **Time:** delay rates vary by hour, weekday and month, so calendar and time
@@ -190,8 +192,8 @@ traffic with it (`monitoring.drift` in the config).
 - **Limits:** PSI 0.10 is a warning and 0.25 is drift, the usual convention,
   checked against the data: the reference script compares every day of the
   validation and test splits (the six months after training) with train,
-  whole and cut into 1,000-flight rounds in departure order. Median / 95th
-  percentile / maximum:
+  whole and cut into 1,000-flight rounds in departure order
+  (`round.calibration_size`). Median / 95th percentile / maximum:
 
   | Feature | Day, Jul–Dec 2023 (184) | Round, Jul–Dec 2023 (3,377) |
   | :--- | :--- | :--- |
@@ -209,8 +211,9 @@ traffic with it (`monitoring.drift` in the config).
   the whole split), which retraining on newer data would absorb.
 - **Unseen values:** more than 5% unseen values in a categorical feature is
   drift on its own, since the model maps them to an unknown category.
-- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`.
-  Days below 2,000 flights and rounds below 500 get no verdict.
+- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`,
+  ~0.025 for the ~50 buckets of `ORIGIN` at 2,000 flights. Days below 2,000
+  flights and rounds below 500 get no verdict.
 - **Predictions:** the share of each predicted class per day is reported,
   without a verdict: the true class mix moves from day to day with the
   weather (table above), and a class-weighted model does not predict the
@@ -268,7 +271,7 @@ reference), by PSI.
   the whole train split.
 - The notebook's export cell writes a different format and includes cancelled
   flights, so re-running it would replace the current reference file.
-- The reference file covers fewer columns than `eda.reference_features`.
+- The reference file covers fewer columns than `preprocessing.feature_allowlist`.
 - The `0.0001` threshold has not been compared with `0.001` on model performance.
 
 ## Training

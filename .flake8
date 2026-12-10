@@ -1,5 +1,6 @@
 [flake8]
 max-line-length = 130
+# Avoid conflict with black.
 extend-ignore = E203
 exclude =
     .git,

@@ -132,6 +132,8 @@ jobs:
       - name: Start the host resource sampler
         run: |
           # Available RAM, container memory and swap, MLflow health, every 15 seconds.
+          # The inner shell expands the variables, so the script stays single-quoted.
+          # shellcheck disable=SC2016
           nohup bash -c '
             while sleep 15; do
               id=$(docker inspect -f "{{.Id}}" "$CONTAINER" 2>/dev/null || true)
@@ -184,6 +186,8 @@ jobs:
           # so the symlinked outputs also resolve on the host.
           mkdir -p "$DVC_HOST_DIR/cache" "$DVC_HOST_DIR/remote"
           timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
+          # The container's shell expands the variables of the single-quoted script.
+          # shellcheck disable=SC2016
           "${timer[@]}" docker run --rm --name "$CONTAINER" \
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \

@@ -52,9 +52,8 @@ Locally, Grafana is at `http://localhost:3000` (user `admin`, password `admin`
 unless `GRAFANA_ADMIN_PASSWORD` is set) and Prometheus at
 `http://localhost:9090`.
 
-On VM 2, `compose.vm2.yml` refuses to start without `GRAFANA_ADMIN_PASSWORD`.
-Add it to `.env` **before** copying a new `compose.vm2.yml`, otherwise the next
-automatic model deployment fails:
+On VM 2, `compose.vm2.yml` refuses to start without `GRAFANA_ADMIN_PASSWORD`
+in `.env`, and so does every deployment:
 
 ```bash
 cd /home/mlops/flight-delay
@@ -63,15 +62,11 @@ echo 'GRAFANA_ADMIN_PASSWORD=<generated password>' >> .env
 chmod 600 .env
 ```
 
-Then copy `docker/compose.vm2.yml` and the `docker/monitoring/` folder to
-`/home/mlops/flight-delay/`, set `IMAGE_TAG` to the merge commit, and run
-`docker compose -f compose.vm2.yml pull` and `up -d`. Over the VPN, the API is
-at `http://<VM 2 address>:8080`, Grafana at `http://<VM 2 address>:3000` and
-Prometheus at `http://<VM 2 address>:9090`.
-
-Port 8000 is blocked on the DEI VMs, so VM 2 publishes the API on 8080. Inside
-the container, and for Prometheus over the Compose network, the API stays on
-8000.
+The deployment installs `compose.vm2.yml`, but not `docker/monitoring/`: copy
+that folder to `/home/mlops/flight-delay/` when it changes. Over the VPN, the
+API is at `http://<VM 2 address>:8080` (port 8000 is blocked on the DEI VMs;
+inside the Compose network it stays 8000), Grafana at `:3000` and Prometheus at
+`:9090`.
 
 ## Endpoint registration
 
@@ -130,25 +125,20 @@ which runs only after `lint-and-test` and `docker-integration` pass). The
 `deploy-vm2` job then runs `scripts/deploy_vm2.sh <sha>` on a self-hosted
 runner on VM 2:
 
-- The runner is `laia-g12-vm2`, with the labels `self-hosted, linux, vm2`. It
-  runs as a service of the `mlops` user, who must be in the `docker` group.
-  It was set up as `mlops` from *Settings → Actions → Runners → New
-  self-hosted runner*: the download and `./config.sh` commands from that page
-  in `~/actions-runner` (the token is in the command; `vm2` was added later as
-  a label in the runner's page), then `sudo ./svc.sh install mlops` and
-  `sudo ./svc.sh start`, so it survives logouts and reboots. Check it with
-  `sudo ./svc.sh status`.
+- The runner is `laia-g12-vm2` (labels `self-hosted, linux, vm2`), installed
+  in `~/actions-runner` from *Settings → Actions → Runners* and running as a
+  service of the `mlops` user, who must be in the `docker` group
+  (`sudo ./svc.sh status`).
 - The job deploys only if its commit is still the head of `main`, so an older
   run that finishes late does not replace a newer image. The script checks
   this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `ci_cd.yml`).
-- CI checks every workflow with actionlint (`.github/actionlint.yaml`
-  declares the `vm1` and `vm2` labels) and the syntax of `scripts/*.sh`.
-- The script waits for `.deploy.lock`, shared with `deploy_model.sh`, pulls the
-  image, writes `IMAGE_TAG` to `.env` and recreates only `api`. The new
+- The script waits for `.deploy.lock`, shared with `deploy_model.sh`, installs
+  `compose.vm2.yml` and `deploy_model.sh`, pulls the image, writes `IMAGE_TAG`
+  to `.env` and recreates only `api`. The new
   container must run the requested image and report `status: ok` and the
   `MODEL_VERSION` of `.env` on `/health`.
-- If any of that fails, or the job is cancelled, the previous `IMAGE_TAG` is
-  restored. While a deployment runs, `.deploy-image.previous` holds the last
+- If any of that fails, or the job is cancelled, the previous files and
+  `IMAGE_TAG` are restored. While a deployment runs, `.deploy-image.previous` holds the last
   good tag; if it is still there after a crash, the next run starts from it.
 
 Logs are in the job output on GitHub. To deploy or roll back by hand, run the
@@ -214,8 +204,6 @@ for Prometheus and the alerts (`src/monitoring/report_metrics.py`):
 | `flight_delay_report_timestamp_seconds` | `report`, `mode` | When the report was generated; stale or absent means the job stopped |
 
 A missing or malformed report gives no series and never breaks `/metrics`.
-The CD workflow does not copy `compose.vm2.yml`, so after this change copy it
-to `/home/mlops/flight-delay/` and recreate the API once.
 
 ## MLflow backups on VM 1
 
@@ -316,13 +304,10 @@ docker compose -f compose.vm1.yml start mlflow
 
 Finally remove `~/mlflow-restore`.
 
-Tested locally on 7 December 2026 with `compose.vm1.yml`: a backup of a server
-whose `champion` is a bundle-style model, restored as above, gave the same
-line as the live server, and a single changed artifact byte changed the digest. Tested on VM 1 on 7 December 2026 from
-`mlflow-20261207T204355Z.tar.gz` (78 MB): `champion` version 4, the No-Drift
-bundle, gave the same run, `bundle_sha256`, 62 artifact files and digest on the
-live server and on the restored copy (#41). Neither test covers the copy into
-the live volume.
+Tested on 7 December 2026, locally and on VM 1 (`champion` version 4, the
+No-Drift bundle, 62 artifact files): the restored copy gave the same line as
+the live server, and one changed artifact byte changed the digest (#41). The
+copy into the live volume was not tested.
 
 ## MLflow upgrades on VM 1
 
@@ -352,13 +337,12 @@ down. Clients must use the same MLflow major version as the server.
 
 ## Verification
 
-The `docker-integration` job of `ci_cd.yml` validates both Compose files and the Prometheus configuration,
-builds both images, scans them with Trivy (a fixable HIGH or CRITICAL
-vulnerability fails the serving image and is only reported for the training
-image), checks the non-root users, starts the stack, checks
-`/health`, that Prometheus has scraped the API metrics, that Grafana has the
-data source and the dashboard, and MLflow, and logs a test metric from the
-training container. Metadata and artifact persistence across
+The `docker-integration` job of `ci_cd.yml` validates the Compose files and the
+Prometheus configuration, builds both images, scans them with Trivy (a fixable
+HIGH or CRITICAL vulnerability fails the serving image and is only reported for
+the training image), checks the non-root users, starts the stack, and checks
+`/health`, the Prometheus scrape, the Grafana data source and dashboard, MLflow,
+and a test metric logged from the training container. Persistence across
 container recreation was verified manually.
 
 ## Current limits

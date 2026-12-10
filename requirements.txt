@@ -50,5 +50,5 @@ uv>=0.12
 
 # Exploration / Jupyter (Optional for notebooks)
 jupyterlab>=4.1.0
-matplotlib>=3.8.0
+matplotlib>=3.11.2
 polars>=1.23.0,<2.0.0

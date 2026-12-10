@@ -100,7 +100,9 @@ def build_dataset(config_path: Optional[Path | str] = None) -> dict:
 
     writer: Optional[pq.ParquetWriter] = None
     schema: Optional[pa.Schema] = None
-    inputs, dropped, classes = [], Counter(), Counter()
+    inputs: list[dict] = []
+    dropped: Counter[str] = Counter()
+    classes: Counter[str] = Counter()
     rows_raw = rows_out = 0
     try:
         for path in files:
@@ -125,6 +127,7 @@ def build_dataset(config_path: Optional[Path | str] = None) -> dict:
             writer.close()
         tmp.unlink(missing_ok=True)
         raise
+    assert writer is not None  # raw_files() never returns an empty list
     writer.close()
     os.replace(tmp, config.output_path)
 

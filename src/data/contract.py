@@ -425,8 +425,10 @@ class _FlightRecordBase(BaseModel):
 
 
 def _request_field(spec: ColumnSpec):
+    # A type built at runtime for create_model, which mypy cannot check.
     annotation = Annotated[
-        Optional[_PYTHON_TYPES[spec.kind]], BeforeValidator(_field_parser(spec))
+        Optional[_PYTHON_TYPES[spec.kind]],  # type: ignore[valid-type, name-defined]
+        BeforeValidator(_field_parser(spec)),
     ]
     default = ... if spec.request == "required" else None
     return annotation, Field(default=default, description=spec.describe())

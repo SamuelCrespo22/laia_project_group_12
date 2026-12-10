@@ -9,119 +9,75 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DOCKER_DIR = PROJECT_ROOT / "docker"
 
 
+def load_yaml(path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
 def load_compose():
-    compose_path = DOCKER_DIR / "docker-compose.yml"
-
-    with compose_path.open(
-        "r",
-        encoding="utf-8",
-    ) as file:
-        return yaml.safe_load(file)
+    return load_yaml(DOCKER_DIR / "docker-compose.yml")
 
 
-def test_serving_dockerfile_exists():
-    dockerfile = DOCKER_DIR / "Dockerfile"
+def test_serving_dockerfile_installs_the_lock_and_runs_unprivileged():
+    content = (DOCKER_DIR / "Dockerfile").read_text(encoding="utf-8")
+    for token in (
+        "--require-hashes",
+        "requirements-serving.lock",
+        "USER appuser",
+        "HEALTHCHECK",
+        "src.api.app:app",
+    ):
+        assert token in content
 
-    assert dockerfile.is_file()
 
-    content = dockerfile.read_text(encoding="utf-8")
-
-    assert "requirements-serving.txt" in content
-    assert "USER appuser" in content
-    assert "HEALTHCHECK" in content
-    assert "src.api.app:app" in content
-
-
-def test_training_dockerfile_exists():
-    dockerfile = DOCKER_DIR / "Dockerfile.train"
-
-    assert dockerfile.is_file()
-
-    content = dockerfile.read_text(encoding="utf-8")
-
-    assert "requirements-training.txt" in content
-    assert "USER trainer" in content
-    assert "src.models.train" in content
+def test_training_dockerfile_installs_the_lock_and_runs_unprivileged():
+    content = (DOCKER_DIR / "Dockerfile.train").read_text(encoding="utf-8")
+    for token in (
+        "--require-hashes",
+        "requirements-training.lock",
+        "USER trainer",
+        "src.models.train",
+    ):
+        assert token in content
 
 
 def test_requirements_are_separated():
-    serving = (DOCKER_DIR / "requirements-serving.txt").read_text(encoding="utf-8")
-
-    training = (DOCKER_DIR / "requirements-training.txt").read_text(encoding="utf-8")
-
-    assert "fastapi" in serving.lower()
-    assert "uvicorn" in serving.lower()
-
-    assert "mlflow" in training.lower()
-    assert "scikit-learn" in training.lower()
-
-    assert "jupyterlab" not in serving.lower()
-    assert "pytest" not in serving.lower()
+    serving = (DOCKER_DIR / "requirements-serving.txt").read_text().lower()
+    training = (DOCKER_DIR / "requirements-training.txt").read_text().lower()
+    assert "fastapi" in serving and "uvicorn" in serving
+    assert "jupyterlab" not in serving and "pytest" not in serving
+    assert "mlflow" in training and "scikit-learn" in training
 
 
 def test_compose_services():
-    compose = load_compose()
-
-    services = compose["services"]
-
-    assert "api" in services
-    assert "mlflow" in services
-    assert "training" in services
-
+    services = load_compose()["services"]
+    assert {"api", "mlflow", "training"} <= set(services)
     assert "training" in services["training"]["profiles"]
 
 
 def test_mlflow_storage_is_persistent():
     compose = load_compose()
-
     mlflow = compose["services"]["mlflow"]
-
     assert "mlflow-data:/mlflow" in mlflow["volumes"]
     assert "mlflow-data" in compose["volumes"]
-
     command = " ".join(mlflow["command"])
-
     assert "--serve-artifacts" in command
     assert "--artifacts-destination" in command
     assert "sqlite:////mlflow/mlflow.db" in command
 
 
-def test_training_uses_mlflow_network():
-    compose = load_compose()
-
-    training = compose["services"]["training"]
-
+def test_training_uses_mlflow_network_and_reads_data_read_only():
+    training = load_compose()["services"]["training"]
     assert training["environment"]["MLFLOW_TRACKING_URI"] == "http://mlflow:5000"
-
     assert training["depends_on"]["mlflow"]["condition"] == "service_started"
-
-
-def test_training_data_is_read_only():
-    compose = load_compose()
-
-    training = compose["services"]["training"]
-
     assert "../data:/app/data:ro" in training["volumes"]
 
 
 def test_third_party_images_are_versioned():
-    compose = load_compose()
-
-    for service in compose["services"].values():
-        image = service.get("image")
-
-        if not image:
-            continue
-
-        assert not image.endswith(":latest")
+    for service in load_compose()["services"].values():
+        assert not service.get("image", "").endswith(":latest")
 
 
 MONITORING_DIR = DOCKER_DIR / "monitoring"
-
-
-def load_yaml(path):
-    with path.open("r", encoding="utf-8") as file:
-        return yaml.safe_load(file)
 
 
 def monitored_composes():

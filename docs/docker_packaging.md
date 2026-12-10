@@ -9,10 +9,15 @@
 | `grafana` | `grafana/grafana:11.4.0` | Image default | Dashboards, port 3000 |
 
 Serving and training have separate dependency files, so the serving image has
-no MLflow client or data tooling. `.dockerignore` keeps data, models, secrets
-and Git metadata out of the images.
+no MLflow client or data tooling. Both images start from `python:3.12-slim`
+pinned by digest (Dependabot proposes new digests) and install their `.lock`
+file with `--require-hashes`, so a rebuild of the same commit gets the same
+Python packages; only the Debian security fixes from `apt-get upgrade` can
+differ. `.dockerignore` keeps data, models, secrets and Git metadata out of
+the images.
 
-Image sizes in CI: serving 497 MB, training 924 MB.
+Compressed image sizes in CI (job summary): serving 233 MB, training 308 MB;
+unpacked, about 0.7 GB and 1 GB.
 
 ## Usage
 
@@ -119,10 +124,11 @@ version is not retried. Output is in `deploy_model.log`.
 
 ## Image updates on VM 2
 
-Every push to `main` builds the serving image, tags it with the commit SHA and
-pushes it to GHCR (`publish-image` job of `ci_cd.yml`, which runs only after
-`lint-and-test` and `docker-integration` pass). The `deploy-vm2` job then runs
-`scripts/deploy_vm2.sh <sha>` on a self-hosted runner on VM 2:
+Every push to `main` builds the serving and training images, tags them with
+the commit SHA and pushes them to GHCR (`publish-image` job of `ci_cd.yml`,
+which runs only after `lint-and-test` and `docker-integration` pass). The
+`deploy-vm2` job then runs `scripts/deploy_vm2.sh <sha>` on a self-hosted
+runner on VM 2:
 
 - The runner is `laia-g12-vm2`, with the labels `self-hosted, linux, vm2`. It
   runs as a service of the `mlops` user, who must be in the `docker` group.
@@ -135,8 +141,8 @@ pushes it to GHCR (`publish-image` job of `ci_cd.yml`, which runs only after
 - The job deploys only if its commit is still the head of `main`, so an older
   run that finishes late does not replace a newer image. The script checks
   this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `ci_cd.yml`).
-- CI checks `ci_cd.yml` and `training.yml` with actionlint
-  (`.github/actionlint.yaml` declares the `vm1` and `vm2` labels).
+- CI checks every workflow with actionlint (`.github/actionlint.yaml`
+  declares the `vm1` and `vm2` labels) and the syntax of `scripts/*.sh`.
 - The script waits for `.deploy.lock`, shared with `deploy_model.sh`, pulls the
   image, writes `IMAGE_TAG` to `.env` and recreates only `api`. The new
   container must run the requested image and report `status: ok` and the
@@ -347,7 +353,9 @@ down. Clients must use the same MLflow major version as the server.
 ## Verification
 
 The `docker-integration` job of `ci_cd.yml` validates both Compose files and the Prometheus configuration,
-builds both images, checks the non-root users, starts the stack, checks
+builds both images, scans them with Trivy (a fixable HIGH or CRITICAL
+vulnerability fails the serving image and is only reported for the training
+image), checks the non-root users, starts the stack, checks
 `/health`, that Prometheus has scraped the API metrics, that Grafana has the
 data source and the dashboard, and MLflow, and logs a test metric from the
 training container. Metadata and artifact persistence across

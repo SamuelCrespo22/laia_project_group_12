@@ -1,5 +1,5 @@
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # Python runtime settings
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -7,16 +7,18 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include
+# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include.
+# The upgrade applies Debian security fixes newer than the base image.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install only the serving dependencies
-COPY docker/requirements-serving.txt /app/requirements-serving.txt
+COPY docker/requirements-serving.lock /app/requirements-serving.lock
 
-RUN pip install --no-cache-dir \
-    -r /app/requirements-serving.txt
+RUN pip install --no-cache-dir --require-hashes \
+    -r /app/requirements-serving.lock
 
 # Copy application code and configuration
 COPY src/ /app/src/

@@ -6,8 +6,10 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include
+# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include.
+# The upgrade applies Debian security fixes newer than the base image.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 

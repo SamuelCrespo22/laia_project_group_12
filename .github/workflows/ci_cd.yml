@@ -29,7 +29,6 @@ jobs:
             pip install -r requirements.txt
           fi
 
-      # Syntax, expressions and runner labels of every workflow.
       - name: Validate workflows with actionlint
         run: |
           docker run --rm \
@@ -56,10 +55,14 @@ jobs:
         run: |
           isort --check-only .
 
-      # Static type checks of src/ (settings in pyproject.toml).
       - name: Check types with mypy
         run: |
           mypy
+
+      - name: Audit Python dependencies
+        run: |
+          pip-audit --strict --progress-spinner off \
+            --ignore-vuln PYSEC-2026-2447
 
       - name: Run tests with coverage
         run: |
@@ -104,6 +107,24 @@ jobs:
           docker build \
             -f docker/Dockerfile.train \
             -t flight-delay-training:dev .
+
+      - name: Scan Serving image with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache \
+            aquasec/trivy:0.77.0 image --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            flight-delay-serving:dev
+
+      - name: Scan Training image with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache \
+            aquasec/trivy:0.77.0 image --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 \
+            flight-delay-training:dev
 
       - name: Verify non-root users
         run: |

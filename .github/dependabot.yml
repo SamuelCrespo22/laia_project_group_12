@@ -1,0 +1,45 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directories:
+      - /
+      - /docker
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Pinned so that saved models load in serving: change them only
+      # together with a retrained model.
+      - dependency-name: numpy
+      - dependency-name: pandas
+      - dependency-name: scipy
+      - dependency-name: scikit-learn
+      - dependency-name: lightgbm
+      - dependency-name: xgboost
+      - dependency-name: xgboost-cpu
+      - dependency-name: joblib
+      - dependency-name: pyarrow
+      # Upper bounds with a reason in the requirements files.
+      - dependency-name: opentelemetry-api
+      - dependency-name: opentelemetry-sdk
+      - dependency-name: sqlalchemy
+      - dependency-name: mlflow
+        update-types:
+          - version-update:semver-major

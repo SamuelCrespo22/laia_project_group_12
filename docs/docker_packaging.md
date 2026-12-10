@@ -16,7 +16,8 @@ Python packages; only the Debian security fixes from `apt-get upgrade` can
 differ. `.dockerignore` keeps data, models, secrets and Git metadata out of
 the images.
 
-Image sizes in CI: serving 497 MB, training 924 MB.
+Compressed image sizes in CI (job summary): serving 233 MB, training 308 MB;
+unpacked, about 0.7 GB and 1 GB.
 
 ## Usage
 

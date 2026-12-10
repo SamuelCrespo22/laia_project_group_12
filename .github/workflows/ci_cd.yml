@@ -247,7 +247,7 @@ jobs:
       - name: Record Docker image sizes
         run: |
           {
-            echo "| Image | Size (MB) |"
+            echo "| Image | Compressed size (MB) |"
             echo "| --- | ---: |"
             for image in serving training; do
               size=$(docker image inspect "flight-delay-${image}:dev" --format='{{.Size}}')

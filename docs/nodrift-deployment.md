@@ -137,7 +137,7 @@ foreach ($month in '2023-07','2023-08','2023-09','2023-10','2023-11','2023-12') 
 }
 ```
 
-## Deployment futuro com os Compose existentes
+## Deployment na VM2
 
 Após merge no `main`, o job existente instala `compose.vm2.yml` e
 `deploy_model.sh` no diretório operacional da VM2 sob `.deploy.lock`.
@@ -155,45 +155,8 @@ usa `NODRIFT_SMOKE_TIMEOUT` (30 s por omissão), confirma a versão no
 healthcheck e exige uma previsão sem fallback no log sandbox. Em caso de
 falha, repõe o `.env`, o Joblib e o ponteiro anterior do bundle.
 
-Os comandos abaixo correspondem à ativação manual por período, quando a
-baseline ainda é consumida pelo alias independente `baseline-no-drift`.
-
-Executar os passos abaixo no ambiente de operação, a partir de uma
-sessão já autorizada. Identificar os caminhos absolutos existentes, a
-imagem de serving construída com esta revisão e o endereço efetivo do
-Tracking Server a partir do host que vai sincronizar. O pacote registado
-tem de estar disponível pelo proxy de artefactos MLflow.
-
-```sh
-export MLFLOW_TRACKING_URI='<URL real do MLflow acessível a partir da VM2>'
-export IMAGE_TAG='<tag da imagem de serving que contém esta revisão>'
-export NODRIFT_MODEL_HOST_DIR='<diretório absoluto para pacotes verificados>'
-export NODRIFT_BTS_HOST_DIR='<diretório absoluto e gravável do arquivo BTS>'
-python -m scripts.sync_nodrift_bundle --output "$NODRIFT_MODEL_HOST_DIR"
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml config --quiet
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml pull api
-docker compose -f docker/compose.vm2.yml -f docker/compose.nodrift.yml up -d --no-deps api
-curl --fail-with-body http://127.0.0.1:8000/health
-curl --fail-with-body -H 'Content-Type: application/json' \
-  --data '{"start_date":"2023-07-31","end_date":"2023-07-31","origin":"JFK","carrier":"AA"}' \
-  http://127.0.0.1:8000/predict-period
-```
-
-O Python que corre o sincronizador precisa de requests, filelock e das
-dependências de serving, ou pode ser executado com a mesma imagem num
-container transitório com acesso ao Tracking Server e mount gravável do
-diretório de pacotes. Preservar os mounts e portas do Compose base
-efetivamente usado. Confirmar escrita do UID 10001 no arquivo BTS e no
-volume de cache; o container só lê o pacote. Se houver um ingestor
-externo nas VMs, confirmar como publica o Parquet e o manifesto e
-coordenar os writers antes de ativar a ingestão da API.
-
-Para rollback, usar um current.json anterior que aponte para um pacote
-ainda verificado e reiniciar api. Conservar o pacote anterior durante
-a validação. Os aliases do Registry são somente lidos por este fluxo.
-Para desativar a via por período, usar o Compose base com a mesma
-identidade de projeto e a imagem anterior verificada:
-
-```sh
-IMAGE_TAG='<tag anterior verificada>' docker compose -f docker/compose.vm2.yml up -d --no-deps --force-recreate api
-```
+Não há passo manual: o `deploy_model.sh` instala o pacote do `champion` em
+`/app/models/nodrift` e escreve `NODRIFT_CLASSIFY=1` e `NODRIFT_MODEL_ROOT`
+no `.env`, e o `/predict-period` usa o mesmo pacote. Os dois scripts de deploy
+usam apenas o `compose.vm2.yml`; a reposição de uma imagem anterior está em
+`docs/docker_packaging.md`.

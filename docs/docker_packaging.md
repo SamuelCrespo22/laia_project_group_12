@@ -119,9 +119,9 @@ version is not retried. Output is in `deploy_model.log`.
 
 ## Image updates on VM 2
 
-Every push to `main` builds the serving and training images, tags them with
-the commit SHA and pushes them to GHCR (`publish-image` job of `ci_cd.yml`,
-which runs only after `lint-and-test` and `docker-integration` pass). The
+When `ci.yml` passes on a push to `main`, `cd.yml` builds the serving and
+training images of that commit, tags them with its SHA and pushes them to GHCR
+(`publish-image`). The
 `deploy-vm2` job then runs `scripts/deploy_vm2.sh <sha>` on a self-hosted
 runner on VM 2:
 
@@ -131,7 +131,7 @@ runner on VM 2:
   (`sudo ./svc.sh status`).
 - The job deploys only if its commit is still the head of `main`, so an older
   run that finishes late does not replace a newer image. The script checks
-  this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `ci_cd.yml`).
+  this again under the lock (`VERIFY_MAIN_HEAD=true`, set only by `cd.yml`).
 - The script waits for `.deploy.lock`, shared with `deploy_model.sh`, installs
   `compose.vm2.yml` and `deploy_model.sh`, pulls the image, writes `IMAGE_TAG`
   to `.env` and recreates only `api`. The new
@@ -337,7 +337,7 @@ down. Clients must use the same MLflow major version as the server.
 
 ## Verification
 
-The `docker-integration` job of `ci_cd.yml` validates the Compose files and the
+The `docker-integration` job of `ci.yml` validates the Compose files and the
 Prometheus configuration, builds both images, scans them with Trivy (a fixable
 HIGH or CRITICAL vulnerability fails the serving image and is only reported for
 the training image), checks the non-root users, starts the stack, and checks

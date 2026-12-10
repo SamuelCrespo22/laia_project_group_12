@@ -136,7 +136,8 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 
 | Workflow | Trigger | What it does |
 | :--- | :--- | :--- |
-| `ci_cd.yml` | Every push and pull request | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack). On a push to `main` only, `publish-image` then publishes the serving and training images to GHCR, tagged with the commit SHA, and `deploy-vm2` deploys the serving image to VM 2 |
+| `ci.yml` | Pull requests and pushes to `main` | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack) |
+| `cd.yml` | `ci.yml` succeeded on a push to `main` | `publish-image` publishes the serving and training images of the tested commit to GHCR, tagged with its SHA, then `deploy-vm2` deploys the serving image to VM 2 |
 | `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot

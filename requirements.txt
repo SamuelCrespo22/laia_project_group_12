@@ -47,6 +47,7 @@ pytest-cov>=4.1.0
 flake8>=7.0.0
 black>=24.0.0
 isort>=5.13.0
+mypy>=2.4,<3
 
 # Exploration / Jupyter (Optional for notebooks)
 jupyterlab>=4.1.0

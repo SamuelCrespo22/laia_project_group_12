@@ -182,7 +182,7 @@ SAMPLES = {"performance": performance_samples, "drift": drift_samples}
 
 
 class ReportCollector(Collector):
-    def __init__(self):
+    def __init__(self) -> None:
         self.root: Path | None = None
 
     def reports(self, name):

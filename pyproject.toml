@@ -6,3 +6,9 @@ target-version = ["py312"]
 profile = "black"
 line_length = 88
 known_first_party = ["src", "scripts", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+# Third-party packages without type stubs (lightgbm, mlflow, ...)
+ignore_missing_imports = true

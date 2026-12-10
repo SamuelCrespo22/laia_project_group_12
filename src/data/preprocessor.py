@@ -120,7 +120,8 @@ def label_delay_severity(
             delay.notna().to_numpy(dtype=bool),
         ],
         list(CLASSES),
-        default=None,
+        # None keeps null delays null; numpy's stubs only allow array-likes.
+        default=None,  # type: ignore[arg-type]
     )
     return pd.Series(labels, index=arr_delay.index, dtype="string", name=TARGET_COLUMN)
 

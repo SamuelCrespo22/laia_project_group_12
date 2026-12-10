@@ -52,6 +52,11 @@ jobs:
         run: |
           isort --check-only .
 
+      # Static type checks of src/ (settings in pyproject.toml).
+      - name: Check types with mypy
+        run: |
+          mypy
+
       - name: Run tests with coverage
         run: |
           pytest --cov=. --cov-report=term-missing --cov-report=xml

@@ -35,7 +35,8 @@ esac
 """,
     "docker": """#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
-if [[ "$*" == *'run --rm'* ]]; then
+if [[ "$*" == *'run --rm'*'scripts.sync_model_bundle'* ]]; then
+  # Only the bundle sync writes current.json; the chown and cache runs do not.
   jq -n '{version:"4"}' > "$MODEL_DIR/bundles/current.json"
 elif [[ "$*" == *'exec -T'* ]]; then
   fallback=0

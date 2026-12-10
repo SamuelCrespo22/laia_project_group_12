@@ -80,14 +80,6 @@ Invoke-RestMethod -Uri http://127.0.0.1:8000/predict-period -Method Post `
 
 O primeiro pedido constrói a matriz diária e os seguintes podem usar RAM
 ou disco. Repetir depois de reiniciar api para confirmar o uso do disco.
-O teste HTTP abaixo compara previsões simultâneas, cache quente, resposta
-de `/classify` e a recuperação da mesma matriz após reiniciar a API.
-
-```powershell
-python -m scripts.check_nodrift_compose --output data/interim/compose-smoke.json
-docker compose -f docker/docker-compose.yml restart api
-python -m scripts.check_nodrift_compose --restored-from data/interim/compose-smoke.json
-```
 
 Para repetir os testes de recuperação e ingestão com uma fonte local de
 teste, executar `pytest tests/test_nodrift_serving.py tests/test_ingestion.py

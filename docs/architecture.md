@@ -6,7 +6,7 @@ Developer -> GitHub -> GitHub Actions (tests, image builds, GHCR)
              +---------------+---------------+
              v                               v
          DEI VM 1                        DEI VM 2
-  MLflow tracking and registry -model-> FastAPI (/classify, /labels, /health)
+  MLflow tracking and registry -model-> FastAPI (/classify, /predict-period, /labels)
   DVC remote (bonus)                    Prometheus and Grafana
 ```
 
@@ -23,14 +23,15 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | Temporal splits | `src/data/temporal_split.py`, `scripts/create_temporal_splits.py` | Done |
 | Encoders | `src/models/factory.py`, inside the saved pipeline | Done: one-hot that ignores unseen categories (`modular` mode) |
 | CI and image publishing | `.github/workflows/` | Done |
-| Containers | `docker/` | Done, without a trained model |
-| Training | `src/models/train.py` | Done: numeric baseline on a sample |
+| Containers | `docker/` | Done: serving and training images, Compose stacks for local use, VM 1 and VM 2 |
+| Training | `src/models/train.py` | Done: baseline, ablations and A/B/C search (`configs/modular.yaml`) |
+| No-Drift model | `src/features/`, `src/api/period.py`, `src/api/day_cache.py`, `scripts/*nodrift*` | Done: XGBoost on history visible before departure, trained outside the pipeline and imported into MLflow; `champion` version 4 since 7 December |
 | Experiment tracking | `src/models/tracking.py` | Done: runs, registry and aliases |
-| Inference | `src/api/app.py`, `src/api/inference.py` | Done: leaderboard `/classify` and `/labels`, one class per instance |
+| Inference | `src/api/app.py`, `src/api/inference.py` | Done: leaderboard `/classify` and `/labels`, one class per instance; `/predict-period` for published BTS days |
 | Traffic log | `src/monitoring/traffic.py` | Done: predictions (with class probabilities) and labels by mode, input for monitoring |
 | Delayed-label evaluation | `src/monitoring/performance.py` | Done: Macro F1, AUC and confusion matrix per round and day; degraded airlines and airports flagged (4.3) |
 | VM deployment | `docker/compose.vm1.yml`, `docker/compose.vm2.yml`, `scripts/deploy_vm2.sh`, `scripts/deploy_model.sh`, `scripts/backup_mlflow.sh` | Done: MLflow on VM 1 with nightly backups (#41), API on VM 2 port 8080, image deployed from GitHub Actions on every merge to `main` (PR #40), champion installed every 5 minutes (#14) |
-| Endpoint registration | `scripts/smoke_test.py` | Done: `http://10.17.0.176:8080/classify`, smoke test passed with model version 3 (#10) |
+| Endpoint registration | `scripts/smoke_test.py` | Done: `http://10.17.0.176:8080/classify`, smoke test passed (#10); each new champion is smoke-tested before it is activated |
 | System monitoring | `src/monitoring/metrics.py`, `docker/monitoring/` | Done: `/metrics`, Prometheus and Grafana dashboard on VM 2 (#22) |
 | Input drift | `src/monitoring/drift.py`, `src/monitoring/psi.py` | Done: PSI per round and day against the train split, label shift in the performance report (#46) |
 | Alerts | Prometheus rules | Planned (#47) |
@@ -41,6 +42,7 @@ automated deployment needs self-hosted GitHub Actions runners on them.
   pre-departure in the data contract reach the features.
 - **No train/serve skew:** training and `/classify` use the same
   `build_features`, and encoders are saved with the classifier as one pipeline.
+  The No-Drift model is served with the feature code frozen in its bundle.
 - **Evaluation:** chronological splits. Models are selected by validation Macro
   F1, with multiclass log loss as the secondary metric.
 - **Model promotion:** MLflow registry aliases `staging` and `champion`, which
@@ -51,4 +53,5 @@ automated deployment needs self-hosted GitHub Actions runners on them.
   contract field), so requests cannot create new series. Delayed labels are
   joined with the stored predictions by `request_id` in periodic reports (Macro
   F1, AUC, confusion matrix, and airlines or airports far below the overall
-  score). Input drift is planned.
+  score). Input drift and label shift are measured with PSI (see
+  `docs/data_decisions.md`).

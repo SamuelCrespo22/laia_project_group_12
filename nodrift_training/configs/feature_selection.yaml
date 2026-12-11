@@ -1,0 +1,42 @@
+# FlightSense V2 Table III, applied to the LAIA multiclass target.
+xgboost:
+  max_depth: 11
+  eta: 0.2048
+  gamma: 2.1422
+  min_child_weight: 3
+  subsample: 0.8502
+  num_boost_round: 300
+proportions: [0.10, 0.25, 0.50, 0.75]
+relieff:
+  references_per_class: 128
+  candidates_per_class: 2048
+  neighbors: 10
+features:
+  # Replay assumes the matching tail is available at the departure cutoff.
+  # A timestamped assignment file takes precedence when supplied.
+  bts_tail_at_cutoff: true
+  # BTS gate event time is reconstructed; increase this if observations arrive late.
+  release_lag_minutes: 0
+  # The pilot O/CO pairs and the inputs required by relations are included
+  # automatically. These are the additional operational pairs.
+  history_entities:
+    O: [departure_delay, departure_delay_severity, departure_delayed, taxi_out, interdeparture_time]
+    D: [arrival_delay_severity, arrival_delayed, taxi_in, interarrival_time,
+        origin_diversity, origin_entropy, origin_hhi]
+    A_origin_from_airport: [time_since_last_operation]
+    C: [aircraft_diversity, aircraft_entropy, aircraft_hhi]
+    R: [actual_duration, actual_speed, total_taxi, estimated_airtime, delay_recovery_ratio]
+    RN: [flight_count]
+    S: [flight_count]
+    G: [additional_ground_time, diverted]
+    AV: [previous_departure_delay, previous_arrival_delay, scheduled_turnaround,
+         actual_turnaround, available_turnaround, turnaround_deviation,
+         aircraft_flight_sequence, aircraft_cumulative_distance,
+         aircraft_cumulative_airtime, aircraft_consecutive_delays]
+  history:
+    - resolution: 1h
+      windows: [6h, 24h]
+      calculators: {mean: null}
+    - resolution: 24h
+      windows: [24h]
+      calculators: {mean: null}

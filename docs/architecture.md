@@ -38,13 +38,20 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 
 ## Design rules
 
-- **No leakage:** only columns allowlisted in `configs/config.yaml` and marked
-  pre-departure in the data contract reach the features.
+- **No leakage:** the training pipeline only reads columns allowlisted in
+  `configs/config.yaml` and marked pre-departure in the data contract. The
+  No-Drift champion also reads the aircraft (`TAIL_NUM`), the flight number and
+  the outcomes of earlier flights, taken only from flights whose outcome was
+  available before the prediction time. The known exception, the choice of the
+  aircraft's previous flight, is described in `docs/nodrift-temporal-audit.md`.
 - **No train/serve skew:** training and `/classify` use the same
   `build_features`, and encoders are saved with the classifier as one pipeline.
   The No-Drift model is served with the feature code frozen in its bundle.
-- **Evaluation:** chronological splits. Models are selected by validation Macro
-  F1, with multiclass log loss as the secondary metric.
+- **Evaluation:** chronological splits. Pipeline candidates are ranked by mean
+  Macro F1 over time-ordered CV folds of the train split, then by multiclass
+  log loss; the fixed validation split checks the winner and decides its
+  promotion to `champion`. The No-Drift hyperparameters were chosen by Optuna
+  on mean validation Macro F1 across its folds.
 - **Model promotion:** MLflow registry aliases `staging` and `champion`, which
   replace the deprecated stages. The rule is in `docs/training.md`.
 - **Monitoring:** the API exposes request, latency, error and prediction

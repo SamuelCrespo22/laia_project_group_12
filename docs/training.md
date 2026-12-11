@@ -1,18 +1,138 @@
 # Training decisions and validation
 
-How the training pipeline is built, and the evidence from the controlled
-baseline run that chose the first model.
+How the No-Drift champion was trained, how the project's own training pipeline
+is built, and the evidence behind each model that was promoted.
 
 ## Current champion
 
 Since 7 December the `champion` (version 4 of `flight-delay-severity`) is the
-No-Drift model, not the baseline below. It is an XGBoost model trained outside
-this pipeline, from an Optuna study (trial 66), on features built from flight
-history visible before the scheduled departure: aircraft rotation and route
-and airline delay rates. It was refitted on train, validation and test, and
-imported into MLflow with its study, folds and feature code. The rest of this
-document describes the project's own training pipeline, which still produces
-the new candidates.
+No-Drift model: an XGBoost classifier on features built from flight history
+visible before the scheduled departure. It was trained in Google Colab on a
+GPU, outside this pipeline. Its code is frozen in
+[nodrift_training/](../nodrift_training/README.md), and its study, folds,
+refits and code are in the VM 1 MLflow (experiments `laia/nodrift/optuna-joint`
+and `laia/nodrift/final-refit`).
+
+### Validation design
+
+Training and selection use only the published train split (2022-01-01 to
+2023-06-30, 546 days). The project's validation split (July to September 2023)
+only compares the deployed model with the previous champion. No MLflow run
+uses the test split (October to December 2023).
+
+The 546 days form three nested time folds. Each fold has a training part
+(TrS), an inner validation window (V, the last 20% of the days before the
+fold's test window) and a test window (Te). The Te boundaries are those of the
+pipeline's `TimeSeriesSplit`.
+
+| Fold | TrS | V | Role |
+| --- | --- | --- | --- |
+| 0 | 2022-01-01 to 2022-04-20 | 2022-04-21 to 2022-05-18 | Checks the winner once after the study |
+| 1 | 2022-01-01 to 2022-08-07 | 2022-08-08 to 2022-10-01 (1,008,467 flights) | Optuna score |
+| 2 | 2022-01-01 to 2022-11-24 | 2022-11-25 to 2023-02-14 (1,404,918 flights) | Optuna score |
+
+The Te window of fold 2, **T = 2023-02-15 to 2023-06-30**, is the holdout. No
+choice is made on it.
+
+Each fit uses a 5% class-stratified leverage-score sample (coreset) of the
+fold's eligible training rows, about 100,000 flights per Optuna fold. Scoring
+uses every eligible flight of V or T, at the natural class mix.
+
+### Features
+
+The catalogue has 435 candidate features, all computed at the prediction time
+from events whose outcome was already available (see
+[data decisions](data_decisions.md) for the delay rates):
+
+- **Aircraft rotation**: delay of the aircraft's previous flight, turnaround,
+  delays accumulated by the aircraft that day, cumulative distance and
+  airtime.
+- **Entity histories**: mean delays, taxi times, durations and delay
+  recovery per origin, destination, airline, route and airline-airport pair,
+  over 6-hour and 24-hour windows.
+- **Network state**: global arrival-delay statistics over the previous hour,
+  the last 6 hours, the previous day and the day so far.
+- **Relations**: differences between those histories, e.g. route against
+  network or airline against airport.
+- **Schedule**: cyclic departure and arrival times, day of year, scheduled
+  speed, destination.
+
+XGBoost total gain ranks the candidates on each fold's coreset, using training
+rows only. A trial keeps the top `k` features among its chosen windows. The
+deployed model has **217 features**, taken from fold 2's ranking. The
+highest-ranked are the previous flight's arrival delay, the turnaround, the
+airline delay rate, the airline's delay on the route over the last 24 hours
+and the number of flights that have arrived across the network so far that
+day.
+
+### Search
+
+The Optuna study `laia-nodrift-joint-feature-windows-gain` uses TPE with seed
+42 and maximizes the mean Macro F1 over V of folds 1 and 2. It has 75 complete
+trials; a 76th was interrupted.
+
+| Parameter | Range | Trial 66 |
+| --- | --- | --- |
+| History windows | Combinations of 6h, 24h, previous hour, previous day, day to date | 24h + 6h + day to date + previous day |
+| `k` | 5 to 300 | 217 |
+| `class_weight` | uniform, balanced | balanced |
+| `n_estimators` | 200 to 1500 | 876 |
+| `max_depth` | 3 to 10 | 10 |
+| `learning_rate` | 0.01 to 0.3, log | 0.0113 |
+| `min_child_weight` | 1 to 30 | 27.9 |
+| `subsample`, `colsample_bytree` | 0.6 to 1 | 0.70, 0.73 |
+| `gamma` | 0 to 5 | 2.43 |
+| `reg_alpha`, `reg_lambda` | 1e-5 to 10, log | 0.0028, 0.00013 |
+
+Trial 0 is a fixed reference: the top 200 features, all windows, uniform
+weights and the XGBoost hyperparameters of the fold baselines. It reached a
+mean Macro F1 of 0.5661 (0.5778 and 0.5544). Trial 66 reached **0.6198**
+(0.6192 and 0.6205; severe-delay F1 0.541 and 0.568). The six best trials lie between 0.6194 and 0.6198. Trial 66 is the maximum, but
+the differences between them are noise.
+
+### Refits and results
+
+`nodrift_final.py` fits trial 66's configuration twice. Each refit keeps the
+previous sample and tops it up to 5% of the eligible rows.
+
+| Refit | Trained on | Rows | Evaluated on | Macro F1 |
+| --- | --- | ---: | --- | ---: |
+| `tr_v` | 2022-01-01 to 2023-02-14 (TrS and V of fold 2) | 169,369 | T, 2,508,989 flights | **0.6311** |
+| `tr_v_t` (deployed, version 4) | The whole train split, delay rates frozen at 2023-07-01 | 294,736 | Project validation, 1,738,087 flights | **0.6277** |
+
+On T, `tr_v` reaches accuracy 0.795, balanced accuracy 0.617, log loss 0.618
+and ROC AUC 0.817 (one-vs-rest macro). Per class:
+
+| Class | Precision | Recall | F1 | Flights |
+| --- | ---: | ---: | ---: | ---: |
+| on_time | 0.884 | 0.892 | 0.888 | 1,933,265 |
+| moderate_delay | 0.423 | 0.447 | 0.435 | 383,066 |
+| severe_delay | 0.643 | 0.512 | 0.570 | 192,658 |
+
+The study score (0.620), T (0.631) and the project validation (0.628) agree,
+so the selection did not overfit V. Version 4 replaced version 3 (0.4081 on
+the same validation file, see [Ablation results](#ablation-results)) under the
+promotion rule below. The comparison is not like for like: version 3 uses
+only scheduled fields and the airline and airport codes, so the gain comes from
+the history features.
+
+### Limits
+
+- The delay rates are frozen at the refit cutoff, so they do not learn from
+  flights after June 2023.
+- The replay uses BTS's final `TAIL_NUM` as the aircraft known at prediction
+  time. The rule that picks the aircraft's previous flight is audited in
+  [nodrift-temporal-audit.md](nodrift-temporal-audit.md).
+- The test split (October to December 2023) is still available for a final
+  estimate.
+- The refit's directory in `summary.json` is named `nodrift_final_trial70`,
+  but the refit is trial 66's, as `frozen.json` and the MLflow tags show.
+- Version 6 is a retraining of the same configuration on VM 1
+  (`flight-delay/nodrift-retraining`). It holds the `staging` alias, with a
+  validation Macro F1 of 0.6287, and has not been promoted.
+
+The rest of this document describes the project's own training pipeline,
+which still produces the new candidates.
 
 | Topic | Document (Portuguese) |
 | --- | --- |
@@ -129,8 +249,10 @@ statistic crosses fold boundaries. The folds of the recorded run:
 | 2 | 2022-01-01 to 2022-10-01 | 50,113 | 2022-10-02 to 2023-02-14 | 24,321 |
 | 3 | 2022-01-01 to 2023-02-14 | 74,434 | 2023-02-15 to 2023-06-30 | 25,566 |
 
-These come from the earlier `numpy.array_split` folds; `TimeSeriesSplit` can
-shift boundaries when the day count is not divisible by splits + 1.
+The run used the earlier `numpy.array_split` folds. On the same 546 days the
+current `TimeSeriesSplit` gives the same folds 2 and 3 and moves 2022-05-18
+from fold 1's CV part to its training part (train to 2022-05-18, CV from
+2022-05-19), so a rerun changes fold 1 by one day of rows.
 
 Candidates are ranked by mean CV Macro F1, then lowest mean CV log loss, then
 name. Each is then refitted on the whole sample and evaluated on the 1,738,087
@@ -244,6 +366,34 @@ over/under-sampling. tsfresh needs explicit per-record history strictly before
 scheduled departure on the schedule's local clock; ordinary BTS inputs have
 none, so it is off by default. `search.json` records stage candidates and
 failures; `summary.json` the selection and ablation differences.
+
+## Ablation results
+
+Run `20261124 - Ablations` (experiment `flight-delay/ablations` in the VM 1
+MLflow) produced version 3. It used 300,000 training flights, three day-level
+CV folds, seed 42 and the fixed validation split. The reference
+`lgbm_cat` is the balanced LightGBM (300 trees, 63 leaves, 100 minimum samples
+per leaf) on the seven numeric columns plus a one-hot `OP_UNIQUE_CARRIER`,
+`ORIGIN` and `DEST`. Each ablation changes one family:
+
+| Candidate | Change | CV Macro F1 | Val Macro F1 | Val severe F1 |
+| --- | --- | ---: | ---: | ---: |
+| `lgbm_cat` | Reference | 0.3802 | 0.4060 | 0.2360 |
+| `lgbm_cat_encoding_1` | No categorical columns | 0.3608 | 0.3865 | 0.2177 |
+| `lgbm_cat_engineering_1` | Cyclic times and interactions | **0.3832** | **0.4081** | 0.2371 |
+| `lgbm_cat_params_num_leaves_1` | 127 leaves | 0.3829 | 0.4058 | 0.2247 |
+| `lgbm_cat_imbalance_1` | No class weights | 0.3060 | 0.3008 | 0.0025 |
+
+- **Class weights** matter most: without them the model almost never predicts
+  a severe delay (−0.105 validation Macro F1).
+- **Airline and airport codes** add about 0.02 on CV and on validation.
+- **Engineering and more leaves** stay within 0.003 of the reference.
+  `lgbm_cat_engineering_1` won on CV and became version 3, because 0.4081
+  beats the 0.3822 of version 2.
+
+The run was made from commit `52831ad` with uncommitted changes, and the
+`lgbm_cat` reference is not in `configs/modular.yaml`. The parameters above
+come from the MLflow run, which logs each candidate's full configuration.
 
 ## MLflow tracking and registry
 

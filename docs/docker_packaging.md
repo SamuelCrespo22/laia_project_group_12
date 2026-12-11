@@ -174,9 +174,47 @@ sudo chown 10001:10001 /opt/flight-delay/reports
 ```
 
 ```cron
-15 * * * * cd $HOME/flight-delay && for mode in live sandbox; do docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.performance --mode $mode; done >> performance.log 2>&1
+15 * * * * cd $HOME/flight-delay && docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.performance --mode live >> performance.log 2>&1
 20 * * * * cd $HOME/flight-delay && docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.drift >> drift.log 2>&1
+30 * * * * /home/mlops/performance-test/run-sandbox.sh >> /home/mlops/performance-test/sandbox.log 2>&1
 ```
+
+### Incremental sandbox reporting on VM2
+
+Sandbox reporting is scheduled separately from live reporting because the
+sandbox traffic history is significantly larger. The standard non-incremental
+sandbox execution previously exhausted the available VM2 memory.
+
+The repository script `scripts/run_sandbox_incremental_vm2.sh` runs the
+incremental performance processor in an isolated Docker container.
+
+Operational safeguards:
+
+- A 1 GiB container memory limit and a 1.5 GiB memory-plus-swap limit.
+- A 10-minute execution timeout.
+- A file lock to prevent overlapping sandbox runs.
+- Read-only traffic input and a read-only performance Python module.
+- Temporary report generation followed by JSON validation.
+- Publication using `os.replace` only after successful processing.
+
+The script uses `src/monitoring/performance.py` from the repository by
+default. Set `PERFORMANCE_FILE` to an absolute path when the Python module
+is deployed separately.
+
+For the current VM2 installation, the cron invokes
+`/home/mlops/performance-test/run-sandbox.sh`, and the incremental module
+is installed at `/home/mlops/performance-test/performance.py`.
+This installation is VM-specific and must not be confused with the
+repository script's default layout.
+
+For a new deployment, install the repository script and the matching
+performance module on VM2, configure their paths, validate the script
+with `bash -n`, and only then register the hourly cron entry.
+The deployment workflow does not yet provision these files automatically.
+
+The incremental implementation was tested against 3,455,000 sandbox
+flights in an isolated container. Its first automatic scheduled execution
+and production publication remain to be confirmed.
 
 Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`
 and `/opt/flight-delay/reports/drift/live/drift.{json,md}` (drift needs the

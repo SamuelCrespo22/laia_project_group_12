@@ -196,6 +196,85 @@ config).
   (table above), and a class-weighted model does not predict the training
   shares.
 
+## Alerting rules and notifications (#47)
+
+Prometheus evaluates nine alert rules defined in `docker/monitoring/alert_rules.yml`. The rules are generated from `docker/monitoring/alert_rules.yml.template`, using the parameters in `configs/config.yaml` through `scripts/generate_alert_rules.py`.
+
+The thresholds below are initial operational values. They are intended to identify service failures, unusual prediction behaviour and monitoring problems. They must be reviewed using real traffic and operational evidence from VM2.
+
+### Alert thresholds and rationale
+
+| Alert | Threshold | Duration | Rationale |
+| :--- | :--- | :--- | :--- |
+| `FlightDelayAPIDown` | API unavailable | 2 minutes | Avoids alerts for very short interruptions while identifying sustained service unavailability. |
+| `FlightDelayHighP95Latency` | 95th-percentile latency above 2 seconds, with at least 20 requests in 5 minutes | 5 minutes | Detects sustained slow predictions while avoiding decisions based on very few requests. |
+| `FlightDelayHigh5xxRate` | More than 5% of requests return HTTP 5xx errors, with at least 20 requests in 5 minutes | 5 minutes | Identifies significant server-side failures without triggering on an isolated error. |
+| `FlightDelayHighFallbackRate` | More than 10% of predictions use fallback, with at least 20 predictions in 5 minutes | 5 minutes | Detects excessive reliance on fallback predictions, which may indicate missing inputs or processing problems. |
+| `FlightDelayDataDrift` | At least one drifted feature in the last-day window, with at least 2,000 flights | 5 minutes | Uses the drift verdict and minimum sample size already defined in the monitoring configuration. |
+| `FlightDelayMacroF1Drop` | Last-day Macro F1 more than 0.10 below the overall score, with at least 100 labelled flights | 5 minutes | Identifies a meaningful decline in predictive performance while requiring a minimum amount of labelled data. |
+| `FlightDelayDegradedSubgroup` | At least one airline or airport subgroup reported as degraded | 5 minutes | Highlights potential performance problems affecting particular groups that may be hidden in aggregate metrics. |
+| `FlightDelayMonitoringReportStale` | Drift or performance report older than 2 hours | 5 minutes | The documented monitoring jobs run hourly. The two-hour limit tolerates a delayed run while detecting prolonged failures to update reports. |
+| `FlightDelayDriftReportMissing` | No drift report metric for live mode | 2 hours | Detects an expected drift report that is unavailable for a sustained period, avoiding immediate alerts during startup. |
+
+The five-minute persistence period reduces alerts caused by short-lived fluctuations. The two-minute API-down threshold is shorter because service availability is more urgent.
+
+The request and prediction minimums prevent alert decisions based on very small samples. These values are starting points, not statistically established production service-level objectives.
+
+### Monitoring report freshness
+
+The monitoring jobs are documented in `docs/docker_packaging.md` as hourly tasks:
+
+- Live performance report: minute 15 of each hour.
+- Live drift report: minute 20 of each hour.
+- Incremental sandbox performance report: minute 30 of each hour.
+
+The updated crontab was installed and reloaded on VM2 on
+11 December 2026. The incremental sandbox processor was also tested
+successfully with 3,455,000 flights in an isolated Docker container.
+The first automatic cron execution and publication of the sandbox
+report have not yet been confirmed.
+
+The sandbox job is isolated and memory-limited because processing its
+full history with the previous non-incremental approach exhausted
+VM2 memory. Implementation and operational details are documented
+in `docs/docker_packaging.md`.
+
+The metric `flight_delay_report_timestamp_seconds` records the generation time of each available monitoring report. Prometheus compares this timestamp with the current time to identify reports older than two hours.
+
+Data drift, Macro F1 and degraded-subgroup alerts require a recent report of the corresponding type. When a report becomes outdated, its quality metrics are no longer treated as current evidence. The report-freshness alert identifies the monitoring problem instead.
+
+The missing-report rule currently covers drift reports in live mode only. Coverage of additional modes and performance reports requires confirmation of which reports are always expected. Performance reporting may depend on the availability of real flight outcomes.
+
+### Notifications and verification
+
+Prometheus forwards firing and resolved alerts to Alertmanager, which is configured to send email notifications through Gmail SMTP.
+
+- SMTP credentials are kept outside version control.
+- The repository contains `alertmanager.yml.example`, with placeholder addresses.
+- Local credentials and the actual Alertmanager configuration are excluded by `.gitignore`.
+- Alertmanager uses `send_resolved: true` to notify the team when an alert clears.
+
+The alert rules are checked with `promtool check rules` and tested using `promtool test rules`. The GitHub Actions workflow `.github/workflows/alerting-ci.yml` also checks the generated rules, Python generator tests, Prometheus configuration, Alertmanager example configuration and Docker Compose structure.
+
+The rule tests cover firing and recovery scenarios, including stale reports preventing quality alerts from remaining active.
+
+The alert rules and their simulated firing/recovery scenarios have
+been tested. Alertmanager has also been tested on VM2 with synthetic
+firing and resolved notifications delivered through Gmail SMTP.
+
+These tests do not, by themselves, establish that a real Prometheus
+rule notification has successfully travelled through the complete
+Prometheus -> Alertmanager -> email chain. That end-to-end verification
+and supporting evidence are still required.
+
+### Remaining operational verification
+
+Before considering alerting operationally complete, confirm the
+first automatic incremental sandbox report publication, demonstrate
+an end-to-end Prometheus -> Alertmanager -> email alert and recovery,
+and review initial thresholds against observed request volume,
+latency, error rates and monitoring report availability.
+
 ## Known gaps
 
 - `data/reference/train_feature_statistics.json` (EDA) covers 2022 only

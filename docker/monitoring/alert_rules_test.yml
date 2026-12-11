@@ -1,0 +1,366 @@
+rule_files:
+  - alert_rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: API goes down and recovers
+    interval: 1m
+    input_series:
+      - series: 'up{job="flight-delay-api",instance="api:8000"}'
+        values: '1 0 0 0 0 1 1'
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayAPIDown
+        exp_alerts: []
+
+      - eval_time: 3m
+        alertname: FlightDelayAPIDown
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              severity: critical
+              service: flight-delay-api
+            exp_annotations:
+              summary: "Flight delay API is unavailable"
+              description: "Prometheus cannot scrape the API for at least 2 minutes."
+
+      - eval_time: 5m
+        alertname: FlightDelayAPIDown
+        exp_alerts: []
+
+  - name: High p95 latency fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{job="flight-delay-api",handler="/classify",method="POST",le="1.0"}'
+        values: '0x19'
+
+      - series: 'http_request_duration_seconds_bucket{job="flight-delay-api",handler="/classify",method="POST",le="2.5"}'
+        values: '0x19'
+
+      - series: 'http_request_duration_seconds_bucket{job="flight-delay-api",handler="/classify",method="POST",le="5.0"}'
+        values: '0+10x11 110x7'
+
+      - series: 'http_request_duration_seconds_bucket{job="flight-delay-api",handler="/classify",method="POST",le="+Inf"}'
+        values: '0+10x11 110x7'
+
+      - series: 'http_request_duration_seconds_count{job="flight-delay-api",handler="/classify",method="POST"}'
+        values: '0+10x11 110x7'
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayHighP95Latency
+        exp_alerts: []
+
+      - eval_time: 10m
+        alertname: FlightDelayHighP95Latency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "High p95 latency on /classify"
+              description: "The p95 latency exceeds 2 seconds with at least 20 requests in the last 5 minutes."
+
+      - eval_time: 18m
+        alertname: FlightDelayHighP95Latency
+        exp_alerts: []
+
+  - name: High HTTP 5xx rate fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'http_requests_total{job="flight-delay-api",handler="/classify",method="POST",status="2xx"}'
+        values: '0+9x11 99x7'
+
+      - series: 'http_requests_total{job="flight-delay-api",handler="/classify",method="POST",status="5xx"}'
+        values: '0+1x11 11x7'
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayHigh5xxRate
+        exp_alerts: []
+
+      - eval_time: 10m
+        alertname: FlightDelayHigh5xxRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "High HTTP 5xx error rate on /classify"
+              description: "More than 5% of /classify requests are failing, with at least 20 requests in the last 5 minutes."
+
+      - eval_time: 18m
+        alertname: FlightDelayHigh5xxRate
+        exp_alerts: []
+
+  - name: High fallback rate fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_predictions_total{job="flight-delay-api",mode="live",label="on_time"}'
+        values: '0+8x11 88x7'
+
+      - series: 'flight_delay_predictions_total{job="flight-delay-api",mode="live",label="severe_delay"}'
+        values: '0+2x11 22x7'
+
+      - series: 'flight_delay_fallback_predictions_total{job="flight-delay-api",mode="live"}'
+        values: '0+2x11 22x7'
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayHighFallbackRate
+        exp_alerts: []
+
+      - eval_time: 10m
+        alertname: FlightDelayHighFallbackRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "High fallback prediction rate"
+              description: "More than 10% of predictions use fallback, with at least 20 predictions in the last 5 minutes."
+
+      - eval_time: 18m
+        alertname: FlightDelayHighFallbackRate
+        exp_alerts: []
+
+  - name: Data drift fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_drifted_features{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 0 0 0'
+
+      - series: 'flight_delay_drift_flights{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '2500x14'
+
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="drift",mode="live"}'
+        values: '0x14'
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayDataDrift
+        exp_alerts: []
+
+      - eval_time: 6m
+        alertname: FlightDelayDataDrift
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "Data drift detected"
+              description: "At least one feature has drifted in the last-day window for mode live."
+
+      - eval_time: 12m
+        alertname: FlightDelayDataDrift
+        exp_alerts: []
+
+  - name: Macro F1 drop fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_macro_f1{job="flight-delay-api",instance="api:8000",mode="live",window="overall"}'
+        values: '0.72x15'
+
+      - series: 'flight_delay_macro_f1{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '0.72 0.52x8 0.72x6'
+
+      - series: 'flight_delay_labelled_flights{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '150x15'
+
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="performance",mode="live"}'
+        values: '0x15'
+
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayMacroF1Drop
+        exp_alerts: []
+
+      - eval_time: 6m
+        alertname: FlightDelayMacroF1Drop
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "Model Macro F1 has dropped"
+              description: "Last-day Macro F1 is more than 0.10 below the overall score for mode live."
+
+      - eval_time: 10m
+        alertname: FlightDelayMacroF1Drop
+        exp_alerts: []
+
+  - name: Degraded airline subgroup fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_degraded_subgroups{job="flight-delay-api",instance="api:8000",mode="live",column="OP_UNIQUE_CARRIER"}'
+        values: '0 1x8 0x6'
+
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="performance",mode="live"}'
+        values: '0x15'
+
+
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayDegradedSubgroup
+        exp_alerts: []
+
+      - eval_time: 6m
+        alertname: FlightDelayDegradedSubgroup
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              column: OP_UNIQUE_CARRIER
+              severity: warning
+              service: flight-delay-api
+            exp_annotations:
+              summary: "Degraded airline or airport performance"
+              description: "At least one subgroup is degraded for mode live and column OP_UNIQUE_CARRIER."
+
+      - eval_time: 10m
+        alertname: FlightDelayDegradedSubgroup
+        exp_alerts: []
+
+  - name: Monitoring report becomes stale and recovers
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="drift",mode="live"}'
+        values: '0x127 7620x8'
+
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: FlightDelayMonitoringReportStale
+        exp_alerts: []
+
+      - eval_time: 2h6m
+        alertname: FlightDelayMonitoringReportStale
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              report: drift
+              mode: live
+              severity: warning
+              service: flight-delay-monitoring
+            exp_annotations:
+              summary: "Monitoring report is outdated"
+              description: "The drift report for mode live has not been updated within the configured maximum age."
+
+      - eval_time: 2h8m
+        alertname: FlightDelayMonitoringReportStale
+        exp_alerts: []
+
+  - name: Missing drift report fires and resolves
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",report="drift",mode="live"}'
+        values: '_x122 7200x5'
+
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: FlightDelayDriftReportMissing
+        exp_alerts: []
+
+      - eval_time: 2h1m
+        alertname: FlightDelayDriftReportMissing
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              report: drift
+              mode: live
+              severity: warning
+              service: flight-delay-monitoring
+            exp_annotations:
+              summary: "Drift monitoring report is missing"
+              description: "No drift monitoring report is available for live mode."
+
+      - eval_time: 2h4m
+        alertname: FlightDelayDriftReportMissing
+        exp_alerts: []
+
+  - name: Stale reports suppress quality alerts
+    interval: 1m
+
+    input_series:
+      - series: 'flight_delay_drifted_features{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '1x130'
+
+      - series: 'flight_delay_drift_flights{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '2500x130'
+
+      - series: 'flight_delay_macro_f1{job="flight-delay-api",instance="api:8000",mode="live",window="overall"}'
+        values: '0.72x130'
+
+      - series: 'flight_delay_macro_f1{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '0.52x130'
+
+      - series: 'flight_delay_labelled_flights{job="flight-delay-api",instance="api:8000",mode="live",window="last_day"}'
+        values: '150x130'
+
+      - series: 'flight_delay_degraded_subgroups{job="flight-delay-api",instance="api:8000",mode="live",column="OP_UNIQUE_CARRIER"}'
+        values: '1x130'
+
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="drift",mode="live"}'
+        values: '0x130'
+
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api",instance="api:8000",report="performance",mode="live"}'
+        values: '0x130'
+
+    alert_rule_test:
+      - eval_time: 2h10m
+        alertname: FlightDelayDataDrift
+        exp_alerts: []
+
+      - eval_time: 2h10m
+        alertname: FlightDelayMacroF1Drop
+        exp_alerts: []
+
+      - eval_time: 2h10m
+        alertname: FlightDelayDegradedSubgroup
+        exp_alerts: []
+
+      - eval_time: 2h10m
+        alertname: FlightDelayMonitoringReportStale
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              report: drift
+              mode: live
+              severity: warning
+              service: flight-delay-monitoring
+            exp_annotations:
+              summary: "Monitoring report is outdated"
+              description: "The drift report for mode live has not been updated within the configured maximum age."
+
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              report: performance
+              mode: live
+              severity: warning
+              service: flight-delay-monitoring
+            exp_annotations:
+              summary: "Monitoring report is outdated"
+              description: "The performance report for mode live has not been updated within the configured maximum age."

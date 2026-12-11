@@ -222,6 +222,46 @@ monitoring:
     # (buckets - 1) / flights: ~0.025 for ORIGIN's ~50 buckets at 2000.
     min_flights: 2000
 
+
+  # Issue #47: Alerting Rules and Notifications.
+  # These values are used to generate Prometheus alert rules.
+  alerting:
+    api_down_for: "2m"
+
+    latency:
+      p95_seconds: 2.0
+      window: "5m"
+      for: "5m"
+      min_requests: 20
+
+    http_errors:
+      max_5xx_rate: 0.05
+      window: "5m"
+      for: "5m"
+      min_requests: 20
+
+    fallback:
+      max_rate: 0.10
+      window: "5m"
+      for: "5m"
+      min_predictions: 20
+
+    drift:
+      for: "5m"
+
+    performance:
+      macro_f1_drop: 0.10
+      min_labelled_flights: 100
+      for: "5m"
+
+    subgroups:
+      for: "5m"
+
+    # Monitoring reports are scheduled hourly on VM2.
+    # Allow one missed or delayed run before raising an alert.
+    reports:
+      max_age: "2h"
+      for: "5m"
 eda:
   arrival_delay_thresholds_minutes:
     moderate: 15

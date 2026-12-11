@@ -77,3 +77,17 @@ htmlcov/
 ehthumbs.db
 Thumbs.db
 
+# Private Alertmanager configuration and SMTP credentials
+/docker/monitoring/alertmanager.yml
+/docker/monitoring/secrets/
+
+# Private Alertmanager configuration and SMTP credentials
+/docker/monitoring/alertmanager.yml
+/docker/monitoring/secrets/
+
+
+/reports/
+
+/performance_baseline.xml
+
+/src/monitoring/performance_before_optimization.py

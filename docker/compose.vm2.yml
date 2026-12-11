@@ -1,11 +1,11 @@
-# DEI VM 2: inference API, using the image published by the CD workflow,
-# with Prometheus (port 9090) and Grafana (port 3000) monitoring it.
+
+# DEI VM 2: inference API, Prometheus, Grafana and Alertmanager.
 # IMAGE_TAG is the full commit SHA of a commit on main.
+
 services:
   api:
     image: ghcr.io/samuelcrespo22/laia_project_group_12-serving:${IMAGE_TAG:?Set IMAGE_TAG to a commit SHA on main}
     ports:
-      # The leaderboard reaches VMs on 8080; 8000 is blocked on the DEI network.
       - "8080:8000"
     environment:
       MODEL_PATH: /app/models/model.joblib
@@ -14,10 +14,7 @@ services:
       REPORTS_DIR: /reports
     volumes:
       - /opt/flight-delay/models:/app/models:ro
-      # /classify and /labels traffic; must be writable by UID 10001
       - /opt/flight-delay/traffic:/app/logs/traffic
-      # Monitoring reports, read for the /metrics gauges. Not /app/reports,
-      # where the cron jobs mount the same folder read-write.
       - /opt/flight-delay/reports:/reports:ro
     restart: unless-stopped
 
@@ -32,9 +29,29 @@ services:
       - "9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
       - prometheus-data:/prometheus
     depends_on:
       - api
+      - alertmanager
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    user: "1002:1002"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/secrets:/etc/alertmanager/secrets:ro
+      - type: volume
+        source: alertmanager-data
+        target: /alertmanager
+        volume:
+          nocopy: true
+
     restart: unless-stopped
 
   grafana:
@@ -57,4 +74,5 @@ services:
 
 volumes:
   prometheus-data:
+  alertmanager-data:
   grafana-data:

@@ -1,0 +1,277 @@
+groups:
+  - name: flight-delay-availability
+    rules:
+      - alert: FlightDelayAPIDown
+        expr: up{job="flight-delay-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: flight-delay-api
+        annotations:
+          summary: "Flight delay API is unavailable"
+          description: "Prometheus cannot scrape the API for at least 2 minutes."
+
+  - name: flight-delay-latency
+    rules:
+      - alert: FlightDelayHighP95Latency
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_request_duration_seconds_bucket{
+                  job="flight-delay-api",
+                  handler="/classify",
+                  method="POST"
+                }[5m])
+              )
+            ) > 2
+          )
+          and
+          (
+            sum(
+              increase(http_request_duration_seconds_count{
+                job="flight-delay-api",
+                handler="/classify",
+                method="POST"
+              }[5m])
+            ) >= 20
+          )
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "High p95 latency on /classify"
+          description: "The p95 latency exceeds 2 seconds with at least 20 requests in the last 5 minutes."
+
+  - name: flight-delay-errors
+    rules:
+      - alert: FlightDelayHigh5xxRate
+        expr: |
+          (
+            sum(
+              rate(http_requests_total{
+                job="flight-delay-api",
+                handler="/classify",
+                method="POST",
+                status="5xx"
+              }[5m])
+            )
+            /
+            clamp_min(
+              sum(
+                rate(http_requests_total{
+                  job="flight-delay-api",
+                  handler="/classify",
+                  method="POST"
+                }[5m])
+              ),
+              1e-9
+            )
+          ) > 0.05
+          and
+          (
+            sum(
+              increase(http_requests_total{
+                job="flight-delay-api",
+                handler="/classify",
+                method="POST"
+              }[5m])
+            ) >= 20
+          )
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "High HTTP 5xx error rate on /classify"
+          description: "More than 5% of /classify requests are failing, with at least 20 requests in the last 5 minutes."
+
+  - name: flight-delay-fallback
+    rules:
+      - alert: FlightDelayHighFallbackRate
+        expr: |
+          (
+            sum(
+              rate(flight_delay_fallback_predictions_total{
+                job="flight-delay-api"
+              }[5m])
+            )
+            /
+            clamp_min(
+              sum(
+                rate(flight_delay_predictions_total{
+                  job="flight-delay-api"
+                }[5m])
+              ),
+              1e-9
+            )
+          ) > 0.10
+          and
+          (
+            sum(
+              increase(flight_delay_predictions_total{
+                job="flight-delay-api"
+              }[5m])
+            ) >= 20
+          )
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "High fallback prediction rate"
+          description: "More than 10% of predictions use fallback, with at least 20 predictions in the last 5 minutes."
+
+  - name: flight-delay-drift
+    rules:
+      - alert: FlightDelayDataDrift
+
+        expr: |
+          (
+            flight_delay_drifted_features{
+              job="flight-delay-api",
+              window="last_day"
+            } > 0
+          )
+          and on (job, instance, mode, window)
+          (
+            flight_delay_drift_flights{
+              job="flight-delay-api",
+              window="last_day"
+            } >= 2000
+          )
+          and on (job, instance, mode)
+          (
+            (
+              time()
+              -
+              flight_delay_report_timestamp_seconds{
+                job="flight-delay-api",
+                report="drift"
+              }
+            ) <= 7200
+          )
+
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "Data drift detected"
+          description: "At least one feature has drifted in the last-day window for mode {{ $labels.mode }}."
+
+  - name: flight-delay-performance
+    rules:
+      - alert: FlightDelayMacroF1Drop
+
+        expr: |
+          (
+            flight_delay_macro_f1{
+              job="flight-delay-api",
+              window="last_day"
+            }
+            < on (job, instance, mode) group_left()
+            (
+              flight_delay_macro_f1{
+                job="flight-delay-api",
+                window="overall"
+              } - 0.10
+            )
+          )
+          and on (job, instance, mode, window)
+          (
+            flight_delay_labelled_flights{
+              job="flight-delay-api",
+              window="last_day"
+            } >= 100
+          )
+          and on (job, instance, mode)
+          (
+            (
+              time()
+              -
+              flight_delay_report_timestamp_seconds{
+                job="flight-delay-api",
+                report="performance"
+              }
+            ) <= 7200
+          )
+
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "Model Macro F1 has dropped"
+          description: "Last-day Macro F1 is more than 0.10 below the overall score for mode {{ $labels.mode }}."
+
+  - name: flight-delay-subgroups
+    rules:
+      - alert: FlightDelayDegradedSubgroup
+
+        expr: |
+          (
+            flight_delay_degraded_subgroups{
+              job="flight-delay-api"
+            } > 0
+          )
+          and on (job, instance, mode)
+          (
+            (
+              time()
+              -
+              flight_delay_report_timestamp_seconds{
+                job="flight-delay-api",
+                report="performance"
+              }
+            ) <= 7200
+          )
+
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-api
+        annotations:
+          summary: "Degraded airline or airport performance"
+          description: "At least one subgroup is degraded for mode {{ $labels.mode }} and column {{ $labels.column }}."
+
+  - name: flight-delay-report-freshness
+    rules:
+      - alert: FlightDelayMonitoringReportStale
+        expr: |
+          (
+            time()
+            -
+            flight_delay_report_timestamp_seconds{
+              job="flight-delay-api",
+              report=~"drift|performance"
+            }
+          ) > 7200
+        for: 5m
+        labels:
+          severity: warning
+          service: flight-delay-monitoring
+        annotations:
+          summary: "Monitoring report is outdated"
+          description: "The {{ $labels.report }} report for mode {{ $labels.mode }} has not been updated within the configured maximum age."
+
+  - name: flight-delay-report-availability
+    rules:
+      - alert: FlightDelayDriftReportMissing
+        expr: |
+          absent(
+            flight_delay_report_timestamp_seconds{
+              job="flight-delay-api",
+              report="drift",
+              mode="live"
+            }
+          )
+        for: 2h
+        labels:
+          severity: warning
+          service: flight-delay-monitoring
+        annotations:
+          summary: "Drift monitoring report is missing"
+          description: "No drift monitoring report is available for live mode."

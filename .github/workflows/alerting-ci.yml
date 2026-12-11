@@ -1,0 +1,79 @@
+name: Alerting CI
+
+on:
+  push:
+    paths:
+      - "docker/monitoring/**"
+      - "docker/compose.vm2.yml"
+      - "configs/config.yaml"
+      - "scripts/generate_alert_rules.py"
+      - "tests/test_generate_alert_rules.py"
+      - ".github/workflows/alerting-ci.yml"
+
+  pull_request:
+    paths:
+      - "docker/monitoring/**"
+      - "docker/compose.vm2.yml"
+      - "configs/config.yaml"
+      - "scripts/generate_alert_rules.py"
+      - "tests/test_generate_alert_rules.py"
+      - ".github/workflows/alerting-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-alerting:
+    name: Validate Prometheus and Alertmanager
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install PyYAML pytest
+
+      - name: Test alert rules generator
+        run: |
+          python -m pytest -q -p no:cacheprovider --noconftest tests/test_generate_alert_rules.py
+
+      - name: Check generated alert rules
+        run: |
+          python scripts/generate_alert_rules.py --check
+
+      - name: Validate Prometheus configuration and rules
+        run: |
+          docker run --rm \
+            -v "$PWD/docker/monitoring:/etc/prometheus:ro" \
+            --entrypoint promtool \
+            prom/prometheus:v3.1.0 \
+            check config /etc/prometheus/prometheus.yml
+
+      - name: Test alerting rules
+        run: |
+          docker run --rm \
+            -v "$PWD/docker/monitoring:/etc/prometheus/testing:ro" \
+            -w /etc/prometheus/testing \
+            --entrypoint promtool \
+            prom/prometheus:v3.1.0 \
+            test rules alert_rules_test.yml
+
+      - name: Validate Alertmanager example configuration
+        run: |
+          docker run --rm \
+            -v "$PWD/docker/monitoring/alertmanager.yml.example:/etc/alertmanager/alertmanager.yml:ro" \
+            --entrypoint amtool \
+            prom/alertmanager:v0.28.1 \
+            check-config /etc/alertmanager/alertmanager.yml
+
+      - name: Validate Docker Compose structure
+        run: |
+          docker compose -f docker/compose.vm2.yml \
+            config --no-interpolate --quiet

@@ -1357,7 +1357,7 @@
         "graphMode": "none",
         "textMode": "auto"
       },
-      "description": "The report runs every hour; older than 2 h means the cron job stopped."
+      "description": "The report runs every hour; older than 2 h means the Monitoring Reports workflow stopped."
     },
     {
       "id": 24,
@@ -1875,7 +1875,7 @@
         "graphMode": "none",
         "textMode": "auto"
       },
-      "description": "The report runs every hour; older than 2 h means the cron job stopped."
+      "description": "The report runs every hour; older than 2 h means the Monitoring Reports workflow stopped."
     },
     {
       "id": 33,

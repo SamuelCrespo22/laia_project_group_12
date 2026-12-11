@@ -145,7 +145,7 @@ bash collect_evidence.sh --smoke   # VM 2: also run the smoke test
 
 - **VM 2:** image and model, `/health`, containers, Prometheus targets, active alerts, model deployments, the performance and drift reports.
 - **VM 1:** the MLflow container and its `champion`, and the backups.
-- **Both:** cron, the Actions runner and disk use.
+- **Both:** the crontab (empty: the scheduled jobs are GitHub Actions workflows), the Actions runner and disk use.
 
 ## Model updates on VM 2
 
@@ -205,6 +205,10 @@ runner on VM 2:
 - If any of that fails, or the job is cancelled, the previous files and
   `IMAGE_TAG` are restored. While a deployment runs, `.deploy-image.previous` holds the last
   good tag; if it is still there after a crash, the next run starts from it.
+- After a successful deployment the script removes the older serving images
+  from VM 2 and keeps the running one and the one before it, for a manual
+  rollback; GHCR keeps every image. A failed removal is logged and does not
+  fail the deployment.
 
 Logs are in the job output on GitHub. To deploy or roll back by hand, run the
 script as `mlops` from any checkout, with a full commit SHA whose image is in

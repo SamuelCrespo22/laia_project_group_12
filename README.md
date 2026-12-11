@@ -25,7 +25,8 @@ Alertmanager. Since 7 December VM 2 serves the No-Drift model (`champion`
 version 4).
 
 Training runs from GitHub Actions on the VM 1 runner, with DVC and continuous
-training on the labelled live rounds (bonus), started by hand. The scheduled
+training on the labelled live rounds (bonus), started by hand or by input
+drift on a new flight day. The scheduled
 jobs of the VMs (monitoring reports, model check, MLflow backup) are GitHub
 Actions workflows on their runners. See
 [docs/milestones_and_issues.md](docs/milestones_and_issues.md).
@@ -145,7 +146,7 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | `training.yml` | Manual | *Training on VM1*: the `fixed` pipeline retrains the chosen configuration on 2022–2023, `continuous` adds the labelled rounds exported from VM 2 (`dvc repro`, `dvc push`); registers the candidate and, with `promotion: apply` on `main`, may move `champion` and install it on VM 2 (#43, #48) |
 | `deploy-champion.yml` | Manual | *Ativar champion na VM2*: installs the current `champion` on VM 2 and checks its version on `/health` |
 | `deploy-model.yml` | Every hour at :40 UTC | Runs `deploy_model.sh` on VM 2 in case a promotion was not followed by a deployment; does nothing when the version is installed |
-| `monitoring-reports.yml` | Every hour at :15 UTC, and manual | Performance report per mode and drift report on VM 2 |
+| `monitoring-reports.yml` | Every hour at :15 UTC, and manual | Performance report per mode and drift report on VM 2; when a new flight day drifted, starts `training.yml` (continuous, dry-run) |
 | `backup-mlflow.yml` | Every day at 03:10 UTC, and manual | Backs up the MLflow database and artifacts on VM 1 |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot

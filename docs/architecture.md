@@ -25,7 +25,7 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | CI and image publishing | `.github/workflows/` | Done |
 | Containers | `docker/` | Done: serving and training images, Compose stacks for local use, VM 1 and VM 2 |
 | Training | `src/models/train.py` | Done: baseline, ablations and A/B/C search (`configs/modular.yaml`) |
-| Retraining on VM 1 | `.github/workflows/training.yml`, `dvc.yaml`, `src/models/continuous.py`, `src/data/rounds.py` | Done, started by hand: the chosen configuration retrained on 2022–2023 (`fixed`) or with the labelled rounds (`continuous`, bonus), with DVC on VM 1 and the promotion rule (#43, #48) |
+| Retraining on VM 1 | `.github/workflows/training.yml`, `dvc.yaml`, `src/models/continuous.py`, `src/data/rounds.py` | Done, started by hand or by input drift: the chosen configuration retrained on 2022–2023 (`fixed`) or with the labelled rounds (`continuous`, bonus), with DVC on VM 1 and the promotion rule (#43, #48) |
 | No-Drift model | `src/features/`, `src/api/period.py`, `src/api/day_cache.py`, `scripts/*nodrift*` | Done: XGBoost on history visible before departure, trained outside the pipeline and imported into MLflow; `champion` version 4 since 7 December |
 | Experiment tracking | `src/models/tracking.py` | Done: runs, registry and aliases |
 | Inference | `src/api/app.py`, `src/api/inference.py` | Done: leaderboard `/classify` and `/labels`, one class per instance; `/predict-period` for published BTS days |

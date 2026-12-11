@@ -36,7 +36,7 @@ Column names follow the TranStats form everywhere.
 | Input feature drift detection (3C) | Done | `src/monitoring/drift.py`: PSI per round and day against train flights of the same calendar slice, limits calibrated on Jul–Dec 2023 (`docs/data_decisions.md`); label shift per airline and airport in the performance report (PR #56) |
 | Alerting strategy, defined and demonstrated (3C) | Done | Nine Prometheus rules in `docker/monitoring/alert_rules.yml`, unit-tested with `promtool` in CI; Alertmanager posts to Discord from VM 2 (#47, PR #76); `FlightDelayAPIDown` demonstrated firing and resolving |
 | System monitoring dashboard (4, 6A) | Done | Prometheus and Grafana on VM 2 (#22) |
-| Continuous training (bonus) | Done, started by hand | 5.2: `training.yml` with `pipeline=continuous` |
+| Continuous training (bonus) | Done | 5.2: `training.yml` with `pipeline=continuous`, started by hand or dispatched by `monitoring-reports.yml` when a new flight day drifted (`src/monitoring/retrain.py`), with a `dry-run` promotion |
 | Technical report (6A) | Outside the repository | 5.3 |
 
 By grading dimension (20% each): model training, code versioning, experiment
@@ -100,7 +100,7 @@ Grafana; the alert rules of 4.4 are written on them
 | Id | Work | GitHub | Status | Done when |
 | :--- | :--- | :--- | :--- | :--- |
 | 5.1 | DVC (bonus), together with 5.2 | #48 | Done (PR #79, merged 11 Dec): `dvc.yaml` has ten stages, from the official splits to the candidate's held-out evaluation; the labelled rounds are a DVC-tracked dataset (`data/rounds`) with cache and remote on VM 1. The MLflow run and the registered version record the data version, the `dvc.lock` hash, the Git commit and the training image (id, pinned base image, lock-file hash), and `deploy_model.sh` records each deployment on the version. `python -m src.models.restore` recovers a training's code, configuration and data from MLflow; CI tests `dvc repro`, `dvc push` and that recovery with an empty cache | `dvc.yaml` stages over the existing scripts (`data/raw` stays in Git LFS as a dependency); the labelled evaluation rounds are added to a DVC-tracked dataset with its remote on VM 1; the retraining workflow runs `dvc repro` and `dvc push`, and the MLflow run records the data version |
-| 5.2 | Continuous training (bonus) | #48 | Done (PR #79, merged 11 Dec), started by hand rather than by an alert. A smoke run passed on 11 Dec ([run](https://github.com/SamuelCrespo22/laia_project_group_12/actions/runs/48791907697)): 457 labelled rounds exported on VM 2, `dvc repro` and `dvc push` on VM 1, candidate registered as version 7 (alias `smoke-test`); the same run after merging `main` into the branch registered version 8 ([run](https://github.com/SamuelCrespo22/laia_project_group_12/actions/runs/48834692715)). On the same 60,581 held-out flights the candidate reached Macro F1 0.595 and the champion 0.625, so the dry-run would not promote, and `champion` stayed version 4 | A drift or degradation alert triggers `training.yml` on VM 1, which retrains the chosen configuration on 2022–2023 plus the labelled rounds; the new model is promoted only if it beats the champion (rule in `docs/training.md`) |
+| 5.2 | Continuous training (bonus) | #48 | Done (PR #79, merged 11 Dec); drift on a new flight day dispatches it since 11 Dec. A smoke run passed on 11 Dec ([run](https://github.com/SamuelCrespo22/laia_project_group_12/actions/runs/48791907697)): 457 labelled rounds exported on VM 2, `dvc repro` and `dvc push` on VM 1, candidate registered as version 7 (alias `smoke-test`); the same run after merging `main` into the branch registered version 8 ([run](https://github.com/SamuelCrespo22/laia_project_group_12/actions/runs/48834692715)). On the same 60,581 held-out flights the candidate reached Macro F1 0.595 and the champion 0.625, so the dry-run would not promote, and `champion` stayed version 4 | A drift or degradation alert triggers `training.yml` on VM 1, which retrains the chosen configuration on 2022–2023 plus the labelled rounds; the new model is promoted only if it beats the champion (rule in `docs/training.md`) |
 | 5.3 | Technical report | #49 | Outside the repository | PDF with the five essay sections: dataset and preprocessing, model and training, MLOps pipeline, monitoring and drift, results and challenges |
 
 PR #79 brought 3.4, 5.1 and 5.2 to `main` on 11 Dec. Before the merge, `main`
@@ -110,8 +110,10 @@ model and the leaderboard rounds were not affected.
 
 ## Risks
 
-- **Retraining is started by hand:** an alert notifies Discord but does not
-  dispatch `training.yml`, and no `apply` promotion has run yet.
+- **Retraining never promotes on its own:** drift dispatches `training.yml`
+  with a `dry-run` promotion, so a candidate is registered and compared but
+  `champion` changes only by hand; no `apply` promotion has run yet. A drop in
+  Macro F1 does not start it, since labels arrive late.
 - **Scheduled workflows:** GitHub can start them late, which the 2-hour stale
   report alert allows for, and disables them after 60 days without activity in
   a public repository.

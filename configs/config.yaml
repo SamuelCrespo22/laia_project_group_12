@@ -292,6 +292,13 @@ monitoring:
       min_flights: 500
       calibration_size: 1000
 
+  retrain:
+    state_path: "reports/retrain/last.json"
+    inputs:
+      pipeline: continuous
+      profile: smoke
+      promotion: dry-run
+
 eda:
   arrival_delay_thresholds_minutes:
     moderate: 15

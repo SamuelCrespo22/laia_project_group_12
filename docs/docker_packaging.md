@@ -244,6 +244,17 @@ VM 2 runner every hour at :15 UTC, the performance report once per mode, and
 on demand from *Run workflow*. GitHub can start scheduled runs late, which the
 2-hour `FlightDelayReportStale` alert allows for.
 
+After the drift report, the `retrain on drift` job runs
+`python -m src.monitoring.retrain`. When the latest complete flight day has
+drifted features of the served model, and no retraining was started for that
+day or a later one, it dispatches `training.yml` on `main` with the inputs of
+`monitoring.retrain` in `configs/config.yaml` (`continuous`, `smoke`,
+`dry-run`), unless a training run is still active. The day is stored in
+`/opt/flight-delay/reports/retrain/last.json`, so one drifted day starts one
+training. *Run workflow* with `force_retrain` starts one without drift. The
+job's `GITHUB_TOKEN` has only `actions: write`; a dispatch made with it does
+start the workflow.
+
 Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`
 and `/opt/flight-delay/reports/drift/live/drift.{json,md}` (drift needs the
 inputs, which only live traffic keeps; method and limits in

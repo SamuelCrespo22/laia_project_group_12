@@ -49,8 +49,9 @@ list) returns 400.
 
 `TAIL_NUM` is accepted as a pre-departure field: the leaderboard sends the
 assigned aircraft with each flight, so it is known when the prediction is made.
-Aircraft swaps can still happen up to departure. The baseline model does not
-use it (it is not in `feature_allowlist`).
+Aircraft swaps can still happen up to departure. The training pipeline does
+not use it (it is not in `feature_allowlist`); the No-Drift champion uses it to
+follow each aircraft's previous flights (see [training](training.md)).
 `CANCELLED` and `DIVERTED` are outcomes, used only for filtering.
 
 ## Preprocessing (#3)
@@ -70,7 +71,9 @@ is handled at training time, not by resampling.
 
 An allowlist decides which columns reach the features, so a new raw column cannot
 leak by default. Configuration loading fails if a listed column is not
-pre-departure in the contract.
+pre-departure in the contract. The allowlist covers the project's training
+pipeline; the No-Drift champion adds features from earlier flights, described
+under Encoders and in [training](training.md).
 
 | Kept column | Reason |
 | :--- | :--- |
@@ -150,7 +153,14 @@ it is fitted on the training split only and saved with the classifier in
 | Unseen category | All zeros, no error |
 | Null category | The `__MISSING__` column |
 
-Target encoding is not used because it needs cross-fitting to avoid leakage.
+The training pipeline uses no target encoding, because it needs cross-fitting
+to avoid leakage. The No-Drift champion has two target-derived features,
+`route_delay_rate` and `airline_delay_rate`: the share of delayed flights per
+route and per airline, built from each fold's training flights only,
+accumulated by the day each outcome was released and looked up strictly before
+the prediction day (`FoldDelayRates` in `src/features/flightsense.py`). A
+flight never sees its own label or a later one; this time ordering replaces
+cross-fitting. The tables are frozen in the bundle at the refit cutoff.
 `FL_DATE` is excluded from the features because evaluation uses future years.
 
 A standalone module for Issue #4 (`src/features/encoders.py`) grouped rare

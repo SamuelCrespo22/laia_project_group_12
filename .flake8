@@ -8,4 +8,5 @@ exclude =
     .venv,
     venv,
     build,
-    dist
+    dist,
+    nodrift_training

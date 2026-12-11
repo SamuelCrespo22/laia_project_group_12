@@ -35,7 +35,8 @@ status and the plan.
 | [docs/architecture.md](docs/architecture.md) | Components and their state |
 | [docs/data_decisions.md](docs/data_decisions.md) | Data decisions and justifications |
 | [docs/docker_packaging.md](docs/docker_packaging.md) | Images, Compose stack, VM operations and MLflow backups |
-| [docs/training.md](docs/training.md) | Training decisions and validation |
+| [docs/training.md](docs/training.md) | Training decisions and validation, No-Drift champion and ablations |
+| [nodrift_training/README.md](nodrift_training/README.md) | Frozen code that trained the No-Drift champion |
 | [docs/nodrift-deployment.md](docs/nodrift-deployment.md) | No-Drift model serving and deployment (Portuguese) |
 | [docs/nodrift-mlflow.md](docs/nodrift-mlflow.md) | No-Drift import into MLflow (Portuguese) |
 | [docs/nodrift-replay.md](docs/nodrift-replay.md) | No-Drift replay validation (Portuguese) |
@@ -49,6 +50,7 @@ status and the plan.
 configs/            All project parameters, the modular overlay and the No-Drift MLflow requirements
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
+nodrift_training/   Frozen Colab code that trained the No-Drift champion (not linted or tested)
 notebooks/          EDA and live drift analysis
 scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test, No-Drift import, validation and audit
 src/api/            FastAPI service

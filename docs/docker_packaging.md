@@ -65,8 +65,37 @@ chmod 600 .env
 The deployment installs `compose.vm2.yml`, but not `docker/monitoring/`: copy
 that folder to `/home/mlops/flight-delay/` when it changes. Over the VPN, the
 API is at `http://<VM 2 address>:8080` (port 8000 is blocked on the DEI VMs;
-inside the Compose network it stays 8000), Grafana at `:3000` and Prometheus at
-`:9090`.
+inside the Compose network it stays 8000), Grafana at `:3000`, Prometheus at
+`:9090` and Alertmanager at `:9093`.
+
+### Alerts
+
+The rules and their limits are in [data decisions](data_decisions.md#alerting-47).
+Alertmanager posts to Discord through a channel webhook. The webhook URL is a
+secret: it lives only on VM 2, in a file that Git ignores and that only the
+Alertmanager user (`nobody`, UID 65534) can read:
+
+```bash
+cd /home/mlops/flight-delay
+mkdir -p monitoring/secrets
+printf '%s' '<webhook URL>' > monitoring/secrets/discord_webhook
+sudo chown 65534:65534 monitoring/secrets/discord_webhook
+sudo chmod 400 monitoring/secrets/discord_webhook
+```
+
+After copying `docker/monitoring/` and once `compose.vm2.yml` of the same
+commit is installed, start Alertmanager and reload Prometheus:
+
+```bash
+docker compose -f compose.vm2.yml up -d alertmanager
+docker compose -f compose.vm2.yml up -d --force-recreate prometheus
+```
+
+`http://<VM 2 address>:9090/alerts` lists every rule and its state, and
+`:9093` shows what Alertmanager received. To demonstrate an alert, stop the
+API for three minutes outside a leaderboard round:
+`FlightDelayAPIDown` goes from pending to firing and reaches Discord, and a
+resolved message follows once the API is back.
 
 ## Endpoint registration
 

@@ -1,0 +1,123 @@
+groups:
+  - name: flight-delay-service
+    rules:
+      - alert: FlightDelayAPIDown
+        expr: up{job="flight-delay-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Flight delay API is down
+          description: Prometheus has not reached the API for 2 minutes, so leaderboard rounds fail.
+
+      - alert: FlightDelayServerErrors
+        expr: |
+          sum by (handler) (
+            increase(http_requests_total{job="flight-delay-api", handler=~"/classify|/labels", status="5xx"}[1h])
+          ) > 0
+          or
+          sum by (handler) (
+            http_requests_total{job="flight-delay-api", handler=~"/classify|/labels", status="5xx"}
+            unless
+            http_requests_total{job="flight-delay-api", handler=~"/classify|/labels", status="5xx"} offset 1h
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.handler }} returned a server error"
+          description: "{{ $labels.handler }} answered with a 5xx status in the last hour; a failed /classify costs a leaderboard round."
+
+      - alert: FlightDelaySlowInference
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(flight_delay_inference_seconds_bucket{job="flight-delay-api", mode="live"}[1h]))
+          ) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: Live inference is slow
+          description: "The p95 time to classify a live batch over the last hour is {{ $value | humanizeDuration }}, against the 30 s limit of the leaderboard."
+
+      - alert: FlightDelayHighFallbackRate
+        expr: |
+          (
+            sum by (mode) (increase(flight_delay_fallback_predictions_total{job="flight-delay-api"}[1h]))
+            /
+            sum by (mode) (increase(flight_delay_predictions_total{job="flight-delay-api"}[1h]))
+          ) > 0.10
+          and
+          sum by (mode) (increase(flight_delay_predictions_total{job="flight-delay-api"}[1h])) >= 100
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many fallback answers ({{ $labels.mode }})"
+          description: "{{ $value | humanizePercentage }} of the {{ $labels.mode }} flights in the last hour got the fallback class instead of a model prediction."
+
+  - name: flight-delay-model
+    rules:
+      - alert: FlightDelayInputDrift
+        expr: |
+          flight_delay_drifted_features{job="flight-delay-api", window="last_day"} > 0
+          and on (instance, mode, window)
+          flight_delay_drift_flights{job="flight-delay-api", window="last_day"} >= 2000
+          and on (instance, mode)
+          (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="drift"}) <= 7200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Input drift on the last flight day ({{ $labels.mode }})"
+          description: "{{ $value }} input features of the served model passed PSI 0.25 on the last complete flight day."
+
+      - alert: FlightDelayMacroF1Drop
+        expr: |
+          flight_delay_macro_f1{job="flight-delay-api", window="last_day"}
+          < on (instance, mode) group_left ()
+          (flight_delay_macro_f1{job="flight-delay-api", window="overall"} - 0.10)
+          and on (instance, mode, window)
+          flight_delay_labelled_flights{job="flight-delay-api", window="last_day"} >= 100
+          and on (instance, mode)
+          (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="performance"}) <= 7200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Macro F1 dropped on the last day ({{ $labels.mode }})"
+          description: "Macro F1 of the last labelled day is {{ $value | printf \"%.3f\" }}, more than 0.10 below the overall score."
+
+      - alert: FlightDelayDegradedSubgroup
+        expr: |
+          flight_delay_degraded_subgroups{job="flight-delay-api", column=~"OP_UNIQUE_CARRIER|ORIGIN"} > 0
+          and on (instance, mode)
+          (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="performance"}) <= 7200
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "Degraded {{ $labels.column }} groups ({{ $labels.mode }})"
+          description: "{{ $value }} groups of {{ $labels.column }} have a 7-day Macro F1 more than 0.10 below the overall score; the performance report names them."
+
+  - name: flight-delay-monitoring
+    rules:
+      - alert: FlightDelayReportStale
+        expr: |
+          (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report=~"drift|performance"}) > 7200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The {{ $labels.report }} report is stale ({{ $labels.mode }})"
+          description: "The hourly {{ $labels.report }} job has not written a report for more than 2 hours, so its alerts are silent."
+
+      - alert: FlightDelayReportMissing
+        expr: |
+          absent(flight_delay_report_timestamp_seconds{job="flight-delay-api", report="drift", mode="live"})
+          or
+          absent(flight_delay_report_timestamp_seconds{job="flight-delay-api", report="performance", mode="live"})
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No live {{ $labels.report }} report"
+          description: "The API has exposed no live {{ $labels.report }} report for 2 hours."

@@ -19,13 +19,14 @@ baseline training, MLflow tracking and registry on VM 1 with nightly backups,
 inference in `/classify` and `/labels` on VM 2 (registered on the evaluation
 leaderboard), Docker images, CI and image publishing to GHCR, automated image
 deployment to VM 2 from GitHub Actions, champion model deployment to VM 2,
-Prometheus and Grafana, delayed-label evaluation per round and subgroup, and
-input drift and label shift detection. Since 7 December VM 2 serves the
-No-Drift model (`champion` version 4).
+Prometheus and Grafana, delayed-label evaluation per round and subgroup,
+input drift and label shift detection, and alerts to Discord through
+Alertmanager. Since 7 December VM 2 serves the No-Drift model (`champion`
+version 4).
 
-Not implemented yet: training from GitHub Actions (self-hosted runner on VM 1)
-and alerting. See [docs/milestones_and_issues.md](docs/milestones_and_issues.md)
-for the status and the plan.
+Not implemented yet: training from GitHub Actions (self-hosted runner on VM 1).
+See [docs/milestones_and_issues.md](docs/milestones_and_issues.md) for the
+status and the plan.
 
 ## Documentation
 

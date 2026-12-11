@@ -144,7 +144,7 @@ def test_grafana_dashboard_uses_the_provisioned_data_source():
     )
 
 
-def test_dashboard_queries_only_metrics_the_api_exposes():
+def test_dashboard_and_alerts_query_only_metrics_the_api_exposes():
     from fastapi.testclient import TestClient
 
     from src.api.app import app
@@ -156,11 +156,62 @@ def test_dashboard_queries_only_metrics_the_api_exposes():
     exposed = {
         family.name + suffix for family in REGISTRY.collect() for suffix in suffixes
     }
-    dashboard = (
-        MONITORING_DIR / "grafana/dashboards/flight-delay-api.json"
-    ).read_text()
-    queried = set(re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", dashboard))
-    assert queried <= exposed, queried - exposed
+    for path in (
+        MONITORING_DIR / "grafana/dashboards/flight-delay-api.json",
+        MONITORING_DIR / "alert_rules.yml",
+    ):
+        queried = set(
+            re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", path.read_text())
+        )
+        assert queried <= exposed, (path.name, queried - exposed)
+
+
+def test_prometheus_loads_the_alert_rules_and_sends_to_alertmanager():
+    config = load_yaml(MONITORING_DIR / "prometheus.yml")
+    assert config["rule_files"] == ["alert_rules.yml"]
+    assert (MONITORING_DIR / "alert_rules.yml").exists()
+    targets = config["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"]
+    assert targets == ["alertmanager:9093"]
+    for compose in monitored_composes():
+        volumes = compose["services"]["prometheus"]["volumes"]
+        assert "./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" in (
+            volumes
+        )
+
+
+def test_vm2_alertmanager_reads_the_discord_webhook_from_an_ignored_secret():
+    services = load_yaml(DOCKER_DIR / "compose.vm2.yml")["services"]
+    alertmanager = services["alertmanager"]
+    assert alertmanager["image"] == "prom/alertmanager:v0.28.1"
+    assert "./monitoring/secrets:/etc/alertmanager/secrets:ro" in (
+        alertmanager["volumes"]
+    )
+    # Prometheus keeps evaluating rules if Alertmanager cannot start.
+    assert "alertmanager" not in services["prometheus"].get("depends_on", [])
+
+    config = load_yaml(MONITORING_DIR / "alertmanager.yml")
+    receivers = {receiver["name"]: receiver for receiver in config["receivers"]}
+    (discord,) = receivers[config["route"]["receiver"]]["discord_configs"]
+    assert "webhook_url" not in discord
+    assert discord["webhook_url_file"].startswith("/etc/alertmanager/secrets/")
+    gitignore = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "/docker/monitoring/secrets/" in gitignore.splitlines()
+
+
+def test_info_alerts_stay_on_the_dashboard():
+    config = load_yaml(MONITORING_DIR / "alertmanager.yml")
+    receivers = {receiver["name"]: receiver for receiver in config["receivers"]}
+    (info,) = config["route"]["routes"]
+    assert info["matchers"] == ['severity="info"']
+    assert set(receivers[info["receiver"]]) == {"name"}
+
+    rules = load_yaml(MONITORING_DIR / "alert_rules.yml")
+    severities = {
+        rule["labels"]["severity"]
+        for group in rules["groups"]
+        for rule in group["rules"]
+    }
+    assert severities == {"critical", "warning", "info"}
 
 
 def test_prometheus_keeps_history_for_the_whole_evaluation():

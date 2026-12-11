@@ -34,7 +34,7 @@ automated deployment needs self-hosted GitHub Actions runners on them.
 | Endpoint registration | `scripts/smoke_test.py` | Done: `http://10.17.0.176:8080/classify`, smoke test passed (#10); each new champion is smoke-tested before it is activated |
 | System monitoring | `src/monitoring/metrics.py`, `docker/monitoring/` | Done: `/metrics`, Prometheus and Grafana dashboard on VM 2 (#22) |
 | Input drift | `src/monitoring/drift.py`, `src/monitoring/psi.py` | Done: PSI per round and day against the train split, label shift in the performance report (#46) |
-| Alerts | Prometheus rules | Planned (#47) |
+| Alerts | `docker/monitoring/alert_rules.yml`, `alertmanager.yml` | Done: nine Prometheus rules, tested in CI; Alertmanager posts critical and warning alerts to Discord (#47) |
 
 ## Design rules
 

@@ -1,46 +1,46 @@
 import json
+import sqlite3
+from collections import Counter
 from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 from sklearn.metrics import f1_score
-from src.data.preprocessor import CLASSES
 
 from src.api.app import app
+from src.data.preprocessor import CLASSES
 from src.models.smoke import DISTANCE_BY_CLASS
 from src.monitoring.performance import (
+    accumulate_confusion,
+    accumulate_daily_confusion,
+    accumulate_indexed_subgroups,
+    aggregate_indexed_auc,
+    aggregate_indexed_confusion,
+    aggregate_indexed_global,
+    aggregate_indexed_global_daily,
     binary_auc_from_sqlite,
     build_report,
-    index_records,
-    iter_indexed_rounds,
-    main,
-    render_markdown,
-    score_from_confusion,
-    index_record_offsets,
-    iter_offset_rounds,
-    score_indexed_round,
-    accumulate_confusion,
+    build_report_incremental,
+    count_unmatched_offset_rounds,
     create_auc_table,
-    insert_auc_scores,
-    macro_auc_from_sqlite,
-    aggregate_indexed_confusion,
-    aggregate_indexed_auc,
-    aggregate_indexed_global,
-    accumulate_daily_confusion,
     create_daily_auc_table,
-    insert_daily_auc_scores,
     daily_auc_from_sqlite,
     flights,
     global_auc_from_daily_table,
-    aggregate_indexed_global_daily,
-    accumulate_indexed_subgroups,
+    index_record_offsets,
+    index_records,
+    insert_auc_scores,
+    insert_daily_auc_scores,
+    iter_indexed_rounds,
+    iter_offset_rounds,
+    macro_auc_from_sqlite,
+    main,
+    render_markdown,
+    score_from_confusion,
+    score_indexed_round,
     summarize_indexed_subgroups,
-    count_unmatched_offset_rounds,
-    build_report_incremental,
 )
 from src.monitoring.traffic import TrafficLog
-import sqlite3
-from collections import Counter
 
 NOW = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
 ON, MODERATE, SEVERE = "on_time", "moderate_delay", "severe_delay"

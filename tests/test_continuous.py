@@ -320,6 +320,16 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     assert "control_macro_f1" not in run.data.metrics and "control" not in first
 
     client.set_registered_model_alias(name, "champion", registry["version"])
+    # As dvc repro leaves it with cache.type symlink: every bundle file links
+    # to a cache outside the bundle, which MLflow will not copy into a model.
+    bundle = pipeline.model_dir / "candidate" / "bundle"
+    cache = tmp_path / "dvc-cache"
+    shutil.move(bundle, cache)
+    for stored in cache.rglob("*"):
+        if stored.is_file():
+            link = bundle / stored.relative_to(cache)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(stored)
     # The first version, scored again as a control on the same held-out rounds.
     pipeline.settings["control_version"] = registry["version"]
     second = continuous.register(pipeline, promotion="dry-run")

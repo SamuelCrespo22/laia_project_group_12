@@ -46,6 +46,8 @@ clear_config_backup() {
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+# Same fallback as compose.vm2.yml: an .env written before the rename keeps NODRIFT_CLASSIFY.
+period_classify() { local value; value=$(env_value PERIOD_CLASSIFY); echo "${value:-$(env_value NODRIFT_CLASSIFY)}"; }
 
 set_image_tag() {
     { grep -v '^IMAGE_TAG=' .env || true; echo "IMAGE_TAG=$1"; } > .env.tmp
@@ -75,7 +77,7 @@ start() {
     set_image_tag "$1" &&
         docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api &&
         is_running "$1" && is_healthy &&
-        { [[ "$(env_value PERIOD_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
+        { [[ "$(period_classify)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
 }
 
 # Every deployment leaves its image on VM 2 and filled the disk. Keep the

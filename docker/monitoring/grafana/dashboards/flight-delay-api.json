@@ -209,7 +209,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "expr": "count(ALERTS{alertstate=\"firing\", severity!=\"info\"}) or vector(0)",
           "legendFormat": "firing",
           "instant": true
         }
@@ -245,7 +245,7 @@
         "graphMode": "none",
         "textMode": "value"
       },
-      "description": "Alert rules firing now (docker/monitoring/alert_rules.yml); warnings and criticals also go to Discord."
+      "description": "Warning and critical alerts firing now (docker/monitoring/alert_rules.yml), the ones sent to Discord. Info alerts are only in the Active alerts table."
     },
     {
       "id": 43,
@@ -474,7 +474,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "/classify requests per second",
+      "title": "/classify requests (last hour)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -492,14 +492,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_requests_total{handler=\"/classify\"}[5m]))",
-          "legendFormat": "req/s",
+          "expr": "sum(increase(http_requests_total{handler=\"/classify\"}[1h]))",
+          "legendFormat": "requests",
           "instant": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "unit": "none",
+          "decimals": 0
         },
         "overrides": []
       },
@@ -514,12 +515,13 @@
         "colorMode": "value",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "The leaderboard sends about two live rounds an hour, so a per-second rate would always read 0."
     },
     {
       "id": 4,
       "type": "stat",
-      "title": "Error rate (5xx, 5 min)",
+      "title": "Error rate (5xx, last hour)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -537,7 +539,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_requests_total{handler!=\"/metrics\",status=\"5xx\"}[5m])) / sum(rate(http_requests_total{handler!=\"/metrics\"}[5m]))",
+          "expr": "(sum(rate(http_requests_total{handler=~\"/classify|/labels\",status=\"5xx\"}[1h])) or vector(0)) / sum(rate(http_requests_total{handler=~\"/classify|/labels\"}[1h]))",
           "legendFormat": "5xx",
           "instant": true
         }
@@ -561,7 +563,19 @@
                 "value": 0.05
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no requests",
+                  "index": 0
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -576,12 +590,13 @@
         "colorMode": "value",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "Share of /classify and /labels requests in the last hour that ended in a 5xx. /health (Docker healthcheck) and /metrics are left out, so they do not dilute it."
     },
     {
       "id": 5,
       "type": "stat",
-      "title": "/classify p95 latency (5 min)",
+      "title": "/classify p95 latency (last hour)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -599,7 +614,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{handler=\"/classify\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{handler=\"/classify\"}[1h])))",
           "legendFormat": "p95",
           "instant": true
         }
@@ -616,14 +631,26 @@
               },
               {
                 "color": "orange",
-                "value": 5
+                "value": 10
               },
               {
                 "color": "red",
                 "value": 20
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no requests",
+                  "index": 0
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -639,7 +666,7 @@
         "graphMode": "none",
         "textMode": "auto"
       },
-      "description": "The evaluation service gives up after 30 s."
+      "description": "Over one hour, as in the alerts; orange at 10 s, where FlightDelaySlowInference fires. The evaluation service gives up after 30 s."
     },
     {
       "id": 6,
@@ -716,7 +743,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(http_requests_total{handler!=\"/metrics\",status=~\"4xx|5xx\"}[$__rate_interval])) / ignoring(status) group_left sum(rate(http_requests_total{handler!=\"/metrics\"}[$__rate_interval]))",
+          "expr": "sum by (status) (rate(http_requests_total{handler=~\"/classify|/labels\",status=~\"4xx|5xx\"}[$__rate_interval])) / ignoring(status) group_left sum(rate(http_requests_total{handler=~\"/classify|/labels\"}[$__rate_interval]))",
           "legendFormat": "{{status}}"
         }
       ],
@@ -735,7 +762,7 @@
           "mode": "multi"
         }
       },
-      "description": "4xx: requests rejected as invalid. 5xx: server failures, including /labels deliveries that could not be stored."
+      "description": "Share of /classify and /labels requests; /health and /metrics are left out. 4xx: requests rejected as invalid. 5xx: server failures, including /labels deliveries that could not be stored."
     },
     {
       "id": 9,
@@ -1258,8 +1285,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(flight_delay_degraded_subgroups{mode=~\"$mode\"})",
-          "legendFormat": "degraded",
+          "expr": "sum by (mode) (flight_delay_degraded_subgroups{mode=~\"$mode\"})",
+          "legendFormat": "{{mode}}",
           "instant": true
         }
       ],
@@ -1558,7 +1585,7 @@
             "uid": "prometheus"
           },
           "expr": "flight_delay_label_psi{mode=~\"$mode\"}",
-          "legendFormat": "{{column}}"
+          "legendFormat": "{{mode}} {{column}}"
         }
       ],
       "fieldConfig": {
@@ -1600,7 +1627,7 @@
             "uid": "prometheus"
           },
           "expr": "flight_delay_label_shifted_groups{mode=~\"$mode\"}",
-          "legendFormat": "{{column}}"
+          "legendFormat": "{{mode}} {{column}}"
         }
       ],
       "fieldConfig": {

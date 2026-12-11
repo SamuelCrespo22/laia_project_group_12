@@ -46,7 +46,7 @@ import yaml
 from src.api.inference import parse_instance
 from src.data.contract import records_to_frame
 from src.data.preprocessor import DEFAULT_CONFIG_PATH, build_features
-from src.monitoring.performance import read
+from src.monitoring.performance import read, write_report
 from src.monitoring.psi import EPSILON, psi, shares  # noqa: F401
 
 OTHER, UNSEEN = "<other>", "<unseen>"
@@ -304,8 +304,8 @@ def main(argv=None):
     report = build_report(args.traffic_dir, reference, settings, scored)
     folder = args.output / "live"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "drift.json").write_text(json.dumps(report, indent=2) + "\n")
-    (folder / "drift.md").write_text(render_markdown(report))
+    write_report(folder / "drift.json", json.dumps(report, indent=2) + "\n")
+    write_report(folder / "drift.md", render_markdown(report))
     return report
 
 

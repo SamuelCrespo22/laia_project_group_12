@@ -81,7 +81,7 @@ def test_vm2_evidence_shows_service_and_reports_without_secrets(vm):
     (deploy / "compose.vm2.yml").write_text("services: {}\n")
     (deploy / ".env").write_text(
         "IMAGE_TAG=abc123\nGRAFANA_ADMIN_PASSWORD=topsecret\n"
-        "MLFLOW_URL=http://10.0.0.1:5000\nMODEL_VERSION=4\n"
+        "MLFLOW_URL=http://10.0.0.1:5000\nMODEL_VERSION=4\nPERIOD_CLASSIFY=1\n"
     )
     (deploy / "deploy_model.log").write_text("x Deployed champion version 4\n")
     report = root / "reports/performance/live/performance.md"
@@ -96,6 +96,7 @@ def test_vm2_evidence_shows_service_and_reports_without_secrets(vm):
     text = output.read_text()
     assert "# Evidence from" in text and "(vm2)" in text
     assert "IMAGE_TAG=abc123" in text and "MODEL_VERSION=4" in text
+    assert "PERIOD_CLASSIFY=1" in text
     assert '"status":"ok"' in text
     assert "flight-delay-api up" in text
     assert "Deployed champion version 4" in text

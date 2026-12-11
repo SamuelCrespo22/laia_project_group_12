@@ -23,10 +23,10 @@ COPY configs/ /app/configs/
 COPY data/reference/ /app/data/reference/
 COPY scripts/__init__.py scripts/ingest_bts.py scripts/sync_model_bundle.py /app/scripts/
 
-# Create a non-root user, who owns the /classify and /labels traffic folder
+# Create a non-root user, who owns only the folders it writes
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /app/logs/traffic /app/cache/nodrift \
-    && chown -R appuser:appuser /app
+    && mkdir -p /app/logs/traffic /app/cache/features /app/reports /app/bts \
+    && chown -R appuser:appuser /app/logs /app/cache /app/reports /app/bts
 
 USER appuser
 

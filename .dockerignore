@@ -37,8 +37,12 @@ mlartifacts/
 
 # Documentation and local outputs
 docs/
+evidence/
+essay.pdf
 *.log
 *.tmp
+
+.claude/
 
 # Operating system files
 .DS_Store

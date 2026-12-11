@@ -6,7 +6,8 @@
 #
 # Keep it next to compose.vm1.yml or compose.vm2.yml; the compose file says which
 # VM this is. Only reads: no container, file or cron entry is changed. Of .env it
-# prints IMAGE_TAG, MODEL_VERSION and NODRIFT_CLASSIFY, never other values.
+# prints IMAGE_TAG, MODEL_VERSION and PERIOD_CLASSIFY (or the older NODRIFT_CLASSIFY),
+# never other values.
 set -uo pipefail
 umask 077
 
@@ -59,7 +60,7 @@ include() {
 
 collect_vm2() {
     section "Deployed image and model"
-    run "grep -E '^(IMAGE_TAG|MODEL_VERSION|NODRIFT_CLASSIFY)=' .env"
+    run "grep -E '^(IMAGE_TAG|MODEL_VERSION|PERIOD_CLASSIFY|NODRIFT_CLASSIFY)=' .env"
     run "curl -fsS $API_URL/health"
     section "Containers"
     run "$compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'"

@@ -7,7 +7,7 @@ from sklearn.metrics import f1_score
 
 from src.api.app import app
 from src.models.smoke import DISTANCE_BY_CLASS
-from src.monitoring.performance import build_report, main, render_markdown
+from src.monitoring.performance import build_report, main, render_markdown, write_report
 from src.monitoring.traffic import TrafficLog
 
 NOW = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
@@ -314,3 +314,13 @@ def test_counted_scores_equal_those_of_every_flight():
         result["confusion_matrix"]
         == confusion_matrix(truth, guess, labels=list(CLASSES)).tolist()
     )
+
+
+def test_write_report_replaces_the_file_without_leaving_a_temporary(tmp_path):
+    path = tmp_path / "performance.json"
+    path.write_text("old\n")
+
+    write_report(path, "new\n")
+
+    assert path.read_text() == "new\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["performance.json"]

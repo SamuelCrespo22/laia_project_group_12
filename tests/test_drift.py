@@ -181,6 +181,42 @@ def test_only_model_inputs_count_for_the_verdict(traffic_dir, tmp_path, smoke_mo
     assert shifted["drifted"] == [] and shifted["unseen_share"]["ORIGIN"] == 1.0
 
 
+def test_the_served_no_drift_bundle_decides_the_model_inputs(
+    traffic_dir, tmp_path, monkeypatch
+):
+    root = tmp_path / "nodrift"
+    (root / "v4").mkdir(parents=True)
+    (root / "current.json").write_text(json.dumps({"directory": "v4"}))
+    (root / "v4" / "manifest.json").write_text(
+        json.dumps({"features": ["ORIGIN", "prev_arr_delay"]})
+    )
+    distances, _, dep = flights(EVENING)
+    log_round(traffic_dir, "shifted", distances, ["XYZ"] * 50, dep)
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        json.dumps(
+            {"serving": {"traffic_dir": "unused"}, "monitoring": {"drift": SETTINGS}}
+        )
+    )
+    reference = tmp_path / "reference.json"
+    reference.write_text(json.dumps(REFERENCE))
+    monkeypatch.setattr(drift, "DEFAULT_CONFIG_PATH", config)
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.joblib"))
+    monkeypatch.setenv("NODRIFT_MODEL_ROOT", str(root))
+    monkeypatch.setenv("NODRIFT_CLASSIFY", "1")
+    args = ["--traffic-dir", str(traffic_dir), "--reference", str(reference)]
+
+    report = drift.main(args + ["--output", str(tmp_path / "reports")])
+
+    assert report["model_features"] == ["ORIGIN", "prev_arr_delay"]
+    assert report["rounds"][0]["drifted"] == ["ORIGIN"]
+    assert drift.bundle_features(tmp_path / "missing") is None
+
+    monkeypatch.setenv("NODRIFT_CLASSIFY", "0")
+    legacy = drift.main(args + ["--output", str(tmp_path / "legacy")])
+    assert legacy["model_features"] is None
+
+
 def test_rounds_without_usable_inputs_are_skipped(traffic_dir):
     traffic = TrafficLog(traffic_dir)
     common = {"mode": "live", "received_at": "2026-12-01T10:00:00.000+00:00"}
@@ -234,6 +270,7 @@ def test_cli_writes_json_and_markdown(traffic_dir, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(drift, "DEFAULT_CONFIG_PATH", config)
     monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.joblib"))
+    monkeypatch.delenv("NODRIFT_CLASSIFY", raising=False)
     reference = tmp_path / "reference.json"
     reference.write_text(json.dumps(REFERENCE))
     log_day(traffic_dir, "2024-02-01")

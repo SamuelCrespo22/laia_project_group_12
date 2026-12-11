@@ -159,11 +159,13 @@ def test_bundle_switch_and_rollback(deployment, smoke_fails):
         assert deployment.installed() == "4"
         assert deployment.env()["PERIOD_CLASSIFY"] == "1"
         assert (deployment.models / "bundles/current.json").exists()
-    # Only a healthy deployment is recorded on the registered version.
+    # Only a healthy deployment is recorded on the registered version; the
+    # first run above already recorded version 3.
     recorded = [c for c in deployment.calls if "model-versions/set-tag" in c]
-    assert len(recorded) == (0 if smoke_fails else 1)
-    if recorded:
-        assert '"version":"4"' in recorded[0] and "image=abc" in recorded[0]
+    assert sum('"version":"3"' in c for c in recorded) == 1
+    version_4 = [c for c in recorded if '"version":"4"' in c]
+    assert len(version_4) == (0 if smoke_fails else 1)
+    assert all("image=abc" in c for c in version_4)
 
 
 def test_first_run_installs_the_champion(deployment):

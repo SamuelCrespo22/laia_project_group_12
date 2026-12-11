@@ -122,7 +122,7 @@ the history features.
   flights after June 2023.
 - The replay uses BTS's final `TAIL_NUM` as the aircraft known at prediction
   time. The rule that picks the aircraft's previous flight is audited in
-  [nodrift-temporal-audit.md](nodrift-temporal-audit.md).
+  [feature_availability.md](feature_availability.md).
 - The test split (October to December 2023) is still available for a final
   estimate.
 - The refit's directory in `summary.json` is named `nodrift_final_trial70`,
@@ -136,10 +136,9 @@ which still produces the new candidates.
 
 | Topic | Document (Portuguese) |
 | --- | --- |
-| MLflow import and verification | [nodrift-mlflow.md](nodrift-mlflow.md) |
-| Serving, `/predict-period` and VM 2 deployment | [nodrift-deployment.md](nodrift-deployment.md) |
-| Replay validation | [nodrift-replay.md](nodrift-replay.md) |
-| Temporal audit and monthly evaluation | [nodrift-temporal-audit.md](nodrift-temporal-audit.md) |
+| Serving, `/predict-period` and VM 2 deployment | [model_deployment.md](model_deployment.md) |
+| Replay validation | [feature_replay.md](feature_replay.md) |
+| Temporal audit and monthly evaluation | [feature_availability.md](feature_availability.md) |
 
 ## Configuration and scope
 
@@ -567,7 +566,8 @@ smoke profile completed earlier in run 48119587669 (version 5 under
 `smoke-test`, 383 seconds).
 
 An applied promotion and the VM2 installation have not been executed on the
-VMs: `apply` is accepted only on `main`, so they can run only after merge.
+VMs: `apply` is accepted only on `main`, where the workflow arrived with PR #79
+on 11 December.
 
 ## Issue #48 — continuous training on labelled rounds
 
@@ -580,8 +580,11 @@ choices, and how they were checked against champion version 4, are in
 
 On VM 1, dispatch `training.yml` with `pipeline: continuous`, a `profile`
 (`smoke` or `full`) and a `promotion` mode (`dry-run` by default; `apply` only
-on `main`). A drift or degradation alert does not dispatch it yet; that waits
-for the alert rules (#47).
+on `main`). It is also started by input drift: when the hourly drift report
+finds drifted features on a new complete flight day, `monitoring-reports.yml`
+dispatches it with the inputs of `monitoring.retrain` (`continuous`, `smoke`,
+`dry-run`), at most once per day (`docs/docker_packaging.md`). A drop in Macro
+F1 does not start it, since labels arrive late.
 
 1. The `export-rounds` job runs on VM 2, where the traffic log lives. It runs
    `python -m src.data.rounds` from the checked-out code in the deployed serving

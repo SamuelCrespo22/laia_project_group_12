@@ -6,6 +6,7 @@
 | `mlflow` | `ghcr.io/mlflow/mlflow:v3.18.0` | Image default | Tracking server on port 5000 |
 | `training` | `docker/Dockerfile.train` | `trainer` (UID 10001) | Runs `python -m src.models.train` |
 | `prometheus` | `prom/prometheus:v3.1.0` | Image default | Scrapes `api:8000/metrics` every 15 s, port 9090 |
+| `alertmanager` | `prom/alertmanager:v0.28.1` | Image default | Sends alerts to Discord, port 9093 (VM 2 only) |
 | `grafana` | `grafana/grafana:11.4.0` | Image default | Dashboards, port 3000 |
 
 Serving and training have separate dependency files, so the serving image has
@@ -39,12 +40,12 @@ between machines has to be opened for it. It keeps 90 days of data, capped at
 2 GB, in the `prometheus-data` volume. Grafana gets its Prometheus data source
 and the *Flight delay API* dashboard from `docker/monitoring/grafana/`, and
 keeps its own state in `grafana-data`. The dashboard is read-only in the UI:
-change the JSON file and restart Grafana.
+change the JSON file; Grafana reloads it within 10 seconds.
 
 | Dashboard row | Panels |
 | :--- | :--- |
 | Infrastructure and alerts | API up or down and uptime, CPU and resident memory of the API process, firing alerts and a table of pending and firing alerts |
-| Service | Loaded model, `/classify` requests per second, 5xx rate, p95 latency |
+| Service | Loaded model, and over the last hour: `/classify` requests, 5xx rate of `/classify` and `/labels`, `/classify` p95 latency |
 | Traffic and errors | Requests per second by endpoint, 4xx and 5xx rate |
 | Latency | `/classify` p50, p95, p99; inference time by mode |
 | Predictions | Class share (filter by mode), instances per second, fallback share, discarded values by field, batch size, label deliveries |
@@ -68,8 +69,15 @@ echo 'GRAFANA_ADMIN_PASSWORD=<generated password>' >> .env
 chmod 600 .env
 ```
 
+Grafana stores the admin password in `grafana-data` on its first start; a new
+value in `.env` later does not change it (use `grafana cli admin
+reset-admin-password` inside the container).
+
 The deployment installs `compose.vm2.yml`, but not `docker/monitoring/`: copy
-that folder to `/home/mlops/flight-delay/` when it changes. Over the VPN, the
+that folder to `/home/mlops/flight-delay/` when it changes, then recreate
+Prometheus and Alertmanager (`docker compose -f compose.vm2.yml up -d
+--force-recreate prometheus alertmanager`); Grafana picks up the dashboard by
+itself. Every container keeps at most three 10 MB log files. Over the VPN, the
 API is at `http://<VM 2 address>:8080` (port 8000 is blocked on the DEI VMs;
 inside the Compose network it stays 8000), Grafana at `:3000`, Prometheus at
 `:9090` and Alertmanager at `:9093`.
@@ -130,6 +138,23 @@ python3 scripts/smoke_test.py http://10.17.0.176:8080/classify
 python3 scripts/smoke_test.py http://localhost:8080 --model-version 7   # on VM 2
 ```
 
+## Evidence for the report
+
+`scripts/collect_evidence.sh` writes one Markdown file with the state of a VM,
+each command shown with its output. It only reads, and of `.env` it prints only
+`IMAGE_TAG`, `MODEL_VERSION` and `NODRIFT_CLASSIFY`. Copy it next to the VM's
+compose file and run it as `mlops`:
+
+```bash
+scp scripts/collect_evidence.sh scripts/smoke_test.py mlops@<VM address>:flight-delay/
+bash collect_evidence.sh           # VM 1 or VM 2, from the compose file present
+bash collect_evidence.sh --smoke   # VM 2: also run the smoke test
+```
+
+- **VM 2:** image and model, `/health`, containers, Prometheus targets, active alerts, model deployments, the performance and drift reports.
+- **VM 1:** the MLflow container and its `champion`, and the backups.
+- **Both:** the crontab (empty: the scheduled jobs are GitHub Actions workflows), the Actions runner and disk use.
+
 ## Model updates on VM 2
 
 Everything on VM 2 runs as the `mlops` user from `/home/mlops/flight-delay/`.
@@ -152,19 +177,26 @@ sudo chown 10001:10001 /opt/flight-delay/traffic
 
 ```bash
 bash deploy_model.sh                 # Check once
-bash deploy_model.sh --install-cron  # Check every 5 minutes
 ```
 
-The script does nothing when the version is already installed. It recreates
-only the `api` container, so Prometheus and Grafana keep running. A new version
-must pass the `/health` check, otherwise the previous model is restored and that
-version is not retried. Output is in `deploy_model.log`.
+On the VM 2 runner it runs from three workflows: the `deploy` job of
+`training.yml` after a promotion applied on `main`; `Ativar champion na VM2`
+(`deploy-champion.yml`), started by hand after promoting a `champion` outside
+training, which also checks the version on `/health`; and `Deploy Model`
+(`deploy-model.yml`) every hour at :40 UTC, in case a promotion was not
+followed by either. The script does nothing when the
+version is already installed. It recreates only the `api` container, so
+Prometheus and Grafana keep running. A new version must pass the `/health`
+check, otherwise the previous model is restored and that version is not
+retried. Output is in the job log on GitHub.
 
 ## Image updates on VM 2
 
 When `ci.yml` passes on a push to `main`, `cd.yml` builds the serving and
 training images of that commit, tags them with its SHA and pushes them to GHCR
 (`publish-image`). The
+published serving image is scanned with Trivy again, with the CI limits, because
+it is a new build and `apt-get upgrade` may differ from the one CI tested. The
 `deploy-vm2` job then runs `scripts/deploy_vm2.sh <sha>` on a self-hosted
 runner on VM 2:
 
@@ -183,6 +215,10 @@ runner on VM 2:
 - If any of that fails, or the job is cancelled, the previous files and
   `IMAGE_TAG` are restored. While a deployment runs, `.deploy-image.previous` holds the last
   good tag; if it is still there after a crash, the next run starts from it.
+- After a successful deployment the script removes the older serving images
+  from VM 2 and keeps the running one and the one before it, for a manual
+  rollback; GHCR keeps every image. A failed removal is logged and does not
+  fail the deployment.
 
 Logs are in the job output on GitHub. To deploy or roll back by hand, run the
 script as `mlops` from any checkout, with a full commit SHA whose image is in
@@ -213,10 +249,21 @@ sudo mkdir -p /opt/flight-delay/reports
 sudo chown 10001:10001 /opt/flight-delay/reports
 ```
 
-```cron
-15 * * * * cd $HOME/flight-delay && for mode in live sandbox; do docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.performance --mode $mode; done >> performance.log 2>&1
-20 * * * * cd $HOME/flight-delay && docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.drift >> drift.log 2>&1
-```
+The `Monitoring Reports` workflow (`monitoring-reports.yml`) runs both on the
+VM 2 runner every hour at :15 UTC, the performance report once per mode, and
+on demand from *Run workflow*. GitHub can start scheduled runs late, which the
+2-hour `FlightDelayReportStale` alert allows for.
+
+After the drift report, the `retrain on drift` job runs
+`python -m src.monitoring.retrain`. When the latest complete flight day has
+drifted features of the served model, and no retraining was started for that
+day or a later one, it dispatches `training.yml` on `main` with the inputs of
+`monitoring.retrain` in `configs/config.yaml` (`continuous`, `smoke`,
+`dry-run`), unless a training run is still active. The day is stored in
+`/opt/flight-delay/reports/retrain/last.json`, so one drifted day starts one
+training. *Run workflow* with `force_retrain` starts one without drift. The
+job's `GITHUB_TOKEN` has only `actions: write`; a dispatch made with it does
+start the workflow.
 
 Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`
 and `/opt/flight-delay/reports/drift/live/drift.{json,md}` (drift needs the
@@ -252,20 +299,12 @@ A missing or malformed report gives no series and never breaks `/metrics`.
 
 `scripts/backup_mlflow.sh` backs up the MLflow database and artifacts every
 night. On VM 1 it runs as the `mlops` user from `/home/mlops/flight-delay/`,
-next to `compose.vm1.yml`; copy it there whenever it changes in the
-repository:
+next to `compose.vm1.yml`. The `MLflow Backup` workflow (`backup-mlflow.yml`)
+installs the version on `main` there and runs it on the VM 1 runner every day
+at 03:10 UTC, and on demand from *Run workflow*. To back up by hand on VM 1:
 
 ```bash
-scp scripts/backup_mlflow.sh mlops@<VM 1 address>:flight-delay/
-bash backup_mlflow.sh                 # Back up once (on VM 1)
-bash backup_mlflow.sh --install-cron  # Back up every day at 03:00
-```
-
-The cron line, with the output in `backup_mlflow.log`. Cron uses VM 1's local
-time (WET, UTC+1 in summer), while archive names and the log are in UTC:
-
-```cron
-0 3 * * * bash /home/mlops/flight-delay/backup_mlflow.sh >> /home/mlops/flight-delay/backup_mlflow.log 2>&1
+bash backup_mlflow.sh
 ```
 
 Each run:
@@ -281,7 +320,7 @@ Each run:
 3. Keeps the 7 newest archives (`KEEP`). A failed run deletes nothing, and
    other files in the folder are never touched.
 
-The log gets `backup ok: <archive> (<size>)`, or `backup FAILED: <step>`. The
+The job log gets `backup ok: <archive> (<size>)`, or `backup FAILED: <step>`. The
 backups live on VM 1 itself, so they protect against a broken database or a
 bad upgrade, not against losing the VM.
 
@@ -373,7 +412,7 @@ MLflow migrates its database schema in one direction only, so upgrade a
    docker compose -f compose.vm1.yml up -d
    ```
 
-3. On VM 2, run `bash deploy_model.sh` and check `deploy_model.log`.
+3. Run the `Ativar champion na VM2` workflow and check its log.
 
 The API on VM 2 serves its local model, so it keeps answering while MLflow is
 down. Clients must use the same MLflow major version as the server.

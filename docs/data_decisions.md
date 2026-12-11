@@ -194,8 +194,9 @@ traffic with it (`monitoring.drift` in the config).
   are reported but never count for a verdict: `MONTH` and `DAY_OF_WEEK`
   (PSI ~8–9 every day, against the whole split), and per round the departure
   and arrival times and blocks. Of the rest, only the input columns of the
-  served model count: the No-Drift bundle's manifest when `NODRIFT_CLASSIFY=1`,
-  otherwise `MODEL_PATH`. The others are context.
+  served model count: the No-Drift bundle's manifest when `PERIOD_CLASSIFY=1`
+  (or the older `NODRIFT_CLASSIFY=1`), otherwise `MODEL_PATH`. The others are
+  context.
 - **Measure:** Population Stability Index, `sum((a - e) * ln(a / e))` over
   buckets, with empty buckets floored at 0.0001. Categories below 0.5% of a
   day (2% of a round) are pooled into `<other>`, and values never seen in
@@ -301,7 +302,10 @@ checked against VM 2's Prometheus history from 4 to 11 December 2026.
 | `FlightDelayReportMissing` | No live drift or performance report for 2 hours | warning | Without reports, the model alerts above are silent |
 
 Drift, Macro F1 and subgroup alerts require a report less than 2 hours old,
-so a stopped job raises only the stale-report alert.
+so a stopped job raises only the stale-report alert. They also keep firing for
+15 minutes after their condition clears (`keep_firing_for`): a missed scrape
+while the API restarts would otherwise resolve them and post a new alert to
+Discord 5 minutes later.
 
 ## Known gaps
 

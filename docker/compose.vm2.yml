@@ -1,3 +1,9 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   api:
     image: ghcr.io/samuelcrespo22/laia_project_group_12-serving:${IMAGE_TAG:?Set IMAGE_TAG to a commit SHA on main}
@@ -21,9 +27,10 @@ services:
       # /classify and /labels traffic; must be writable by UID 10001
       - /opt/flight-delay/traffic:/app/logs/traffic
       # Monitoring reports, read for the /metrics gauges. Not /app/reports,
-      # where the cron jobs mount the same folder read-write.
+      # where the report jobs mount the same folder read-write.
       - /opt/flight-delay/reports:/reports:ro
     restart: unless-stopped
+    logging: *logging
 
   prometheus:
     image: prom/prometheus:v3.1.0
@@ -41,6 +48,7 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+    logging: *logging
 
   alertmanager:
     image: prom/alertmanager:v0.28.1
@@ -54,6 +62,7 @@ services:
       - ./monitoring/secrets:/etc/alertmanager/secrets:ro
       - alertmanager-data:/alertmanager
     restart: unless-stopped
+    logging: *logging
 
   grafana:
     image: grafana/grafana:11.4.0
@@ -72,6 +81,7 @@ services:
     depends_on:
       - prometheus
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   feature-cache:

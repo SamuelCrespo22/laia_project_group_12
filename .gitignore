@@ -81,3 +81,6 @@ htmlcov/
 ehthumbs.db
 Thumbs.db
 
+
+evidence/
+evidence-*.md

@@ -46,6 +46,8 @@ clear_config_backup() {
 
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1; }
+# Same fallback as compose.vm2.yml: an .env written before the rename keeps NODRIFT_CLASSIFY.
+period_classify() { local value; value=$(env_value PERIOD_CLASSIFY); echo "${value:-$(env_value NODRIFT_CLASSIFY)}"; }
 
 set_image_tag() {
     { grep -v '^IMAGE_TAG=' .env || true; echo "IMAGE_TAG=$1"; } > .env.tmp
@@ -75,7 +77,21 @@ start() {
     set_image_tag "$1" &&
         docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate api &&
         is_running "$1" && is_healthy &&
-        { [[ "$(env_value PERIOD_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
+        { [[ "$(period_classify)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
+}
+
+# Every deployment leaves its image on VM 2 and filled the disk. Keep the
+# running image and the one before it, for a manual rollback; GHCR keeps all.
+prune_images() {
+    local tag
+    docker image ls --format '{{.Tag}}' "$IMAGE" | while read -r tag; do
+        [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$1" && "$tag" != "$2" ]] || continue
+        if docker image rm "$IMAGE:$tag" > /dev/null < /dev/null; then
+            log "Removed old image $tag"
+        else
+            log "Could not remove old image $tag"
+        fi
+    done
 }
 
 # Runs on every exit. If the new image was configured but not confirmed,
@@ -169,3 +185,4 @@ active=0
 rm -f "$STATE_FILE"
 clear_config_backup
 log "Deployment succeeded: $TARGET"
+prune_images "$TARGET" "$PREVIOUS" || log "Could not list old images"

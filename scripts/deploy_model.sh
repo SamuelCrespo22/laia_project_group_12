@@ -2,7 +2,8 @@
 # Deploy the MLflow champion model to VM 2 when its version changes.
 #
 #   deploy_model.sh                 check once and deploy if needed
-#   deploy_model.sh --install-cron  run that check every 5 minutes
+#   deploy_model.sh --after-image <SHA>  run that check after cd.yml deployed an image
+#   deploy_model.sh --install-cron  old cron alternative; deploy-model.yml now runs the check hourly
 #
 # Keep this script next to compose.vm2.yml and a .env file with IMAGE_TAG and
 # MLFLOW_URL. A model that fails its health check is rolled back and not retried.
@@ -245,5 +246,5 @@ case "${1:-}" in
         smoke_bundle "$MODEL_VERSION"
         ;;
     "") deploy ;;
-    *) echo "Usage: $0 [--install-cron|--verify-bundle]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--after-image <SHA>|--install-cron|--verify-bundle]" >&2; exit 2 ;;
 esac

@@ -87,9 +87,17 @@ After copying `docker/monitoring/` and once `compose.vm2.yml` of the same
 commit is installed, start Alertmanager and reload Prometheus:
 
 ```bash
+chmod 644 monitoring/*.yml
+chmod 755 monitoring/secrets
 docker compose -f compose.vm2.yml up -d alertmanager
 docker compose -f compose.vm2.yml up -d --force-recreate prometheus
 ```
+
+Prometheus and Alertmanager also run as `nobody`, hence the `chmod`: a copy
+that keeps mode 600 fails with `permission denied` on its configuration. A
+data volume left by an Alertmanager that ran under another user fails the same
+way on `/alertmanager/nflog`; remove `flight-delay_alertmanager-data` and start
+Alertmanager again.
 
 `http://<VM 2 address>:9090/alerts` lists every rule and its state, and
 `:9093` shows what Alertmanager received. To demonstrate an alert, stop the

@@ -3,7 +3,7 @@
 #   python -m src.models.experimental.retraining_backtest all   # benchmark, initial, weeks, run
 #   python -m src.models.experimental.retraining_backtest log   # to the VM 1 MLflow
 #
-# In Colab: notebooks/retraining_backtest_colab.ipynb.
+# In Colab: notebooks/colab_training.ipynb with TASK = "retraining-backtest".
 #
 # The pipeline is the fixed one (configs/config.yaml, training.fixed): the 217
 # frozen features and hyperparameters of configs/feature_selection.yaml, the

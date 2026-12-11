@@ -152,13 +152,16 @@ sudo chown 10001:10001 /opt/flight-delay/traffic
 
 ```bash
 bash deploy_model.sh                 # Check once
-bash deploy_model.sh --install-cron  # Check every 5 minutes
 ```
 
-The script does nothing when the version is already installed. It recreates
-only the `api` container, so Prometheus and Grafana keep running. A new version
-must pass the `/health` check, otherwise the previous model is restored and that
-version is not retried. Output is in `deploy_model.log`.
+The `Deploy Model` workflow (`deploy-model.yml`) runs it on the VM 2 runner
+after every successful `Manual Training` run, every hour at :40 UTC, and on
+demand from *Actions → Deploy Model → Run workflow*: run it by hand after
+promoting a `champion` outside training. The script does nothing when the
+version is already installed. It recreates only the `api` container, so
+Prometheus and Grafana keep running. A new version must pass the `/health`
+check, otherwise the previous model is restored and that version is not
+retried. Output is in the job log on GitHub.
 
 ## Image updates on VM 2
 
@@ -213,10 +216,10 @@ sudo mkdir -p /opt/flight-delay/reports
 sudo chown 10001:10001 /opt/flight-delay/reports
 ```
 
-```cron
-15 * * * * cd $HOME/flight-delay && for mode in live sandbox; do docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.performance --mode $mode; done >> performance.log 2>&1
-20 * * * * cd $HOME/flight-delay && docker compose -f compose.vm2.yml run --rm --no-deps -v /opt/flight-delay/reports:/app/reports api python -m src.monitoring.drift >> drift.log 2>&1
-```
+The `Monitoring Reports` workflow (`monitoring-reports.yml`) runs both on the
+VM 2 runner every hour at :15 UTC, the performance report once per mode, and
+on demand from *Run workflow*. GitHub can start scheduled runs late, which the
+2-hour `FlightDelayReportStale` alert allows for.
 
 Reports: `/opt/flight-delay/reports/performance/<mode>/performance.{json,md}`
 and `/opt/flight-delay/reports/drift/live/drift.{json,md}` (drift needs the
@@ -252,20 +255,12 @@ A missing or malformed report gives no series and never breaks `/metrics`.
 
 `scripts/backup_mlflow.sh` backs up the MLflow database and artifacts every
 night. On VM 1 it runs as the `mlops` user from `/home/mlops/flight-delay/`,
-next to `compose.vm1.yml`; copy it there whenever it changes in the
-repository:
+next to `compose.vm1.yml`. The `MLflow Backup` workflow (`backup-mlflow.yml`)
+installs the version on `main` there and runs it on the VM 1 runner every day
+at 03:10 UTC, and on demand from *Run workflow*. To back up by hand on VM 1:
 
 ```bash
-scp scripts/backup_mlflow.sh mlops@<VM 1 address>:flight-delay/
-bash backup_mlflow.sh                 # Back up once (on VM 1)
-bash backup_mlflow.sh --install-cron  # Back up every day at 03:00
-```
-
-The cron line, with the output in `backup_mlflow.log`. Cron uses VM 1's local
-time (WET, UTC+1 in summer), while archive names and the log are in UTC:
-
-```cron
-0 3 * * * bash /home/mlops/flight-delay/backup_mlflow.sh >> /home/mlops/flight-delay/backup_mlflow.log 2>&1
+bash backup_mlflow.sh
 ```
 
 Each run:
@@ -281,7 +276,7 @@ Each run:
 3. Keeps the 7 newest archives (`KEEP`). A failed run deletes nothing, and
    other files in the folder are never touched.
 
-The log gets `backup ok: <archive> (<size>)`, or `backup FAILED: <step>`. The
+The job log gets `backup ok: <archive> (<size>)`, or `backup FAILED: <step>`. The
 backups live on VM 1 itself, so they protect against a broken database or a
 bad upgrade, not against losing the VM.
 
@@ -373,7 +368,7 @@ MLflow migrates its database schema in one direction only, so upgrade a
    docker compose -f compose.vm1.yml up -d
    ```
 
-3. On VM 2, run `bash deploy_model.sh` and check `deploy_model.log`.
+3. Run the `Deploy Model` workflow and check its log.
 
 The API on VM 2 serves its local model, so it keeps answering while MLflow is
 down. Clients must use the same MLflow major version as the server.

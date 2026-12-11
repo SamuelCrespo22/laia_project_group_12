@@ -1,0 +1,46 @@
+name: Monitoring Reports
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: flight-delay-monitoring-reports
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: /home/mlops/flight-delay
+
+jobs:
+  performance:
+    name: performance (${{ matrix.mode }})
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [live, sandbox]
+
+    steps:
+      - name: Evaluate the delayed labels
+        run: |
+          docker compose -f compose.vm2.yml run --rm --no-deps \
+            -v /opt/flight-delay/reports:/app/reports \
+            api python -m src.monitoring.performance --mode ${{ matrix.mode }}
+
+  drift:
+    name: drift
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 30
+
+    steps:
+      - name: Compare live inputs with training
+        run: |
+          docker compose -f compose.vm2.yml run --rm --no-deps \
+            -v /opt/flight-delay/reports:/app/reports \
+            api python -m src.monitoring.drift

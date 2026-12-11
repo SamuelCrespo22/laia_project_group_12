@@ -1,0 +1,32 @@
+name: MLflow Backup
+
+on:
+  schedule:
+    - cron: "10 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flight-delay-mlflow-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: backup
+    runs-on: [self-hosted, linux, vm1]
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install the backup script next to compose.vm1.yml
+        run: |
+          install -m 755 scripts/backup_mlflow.sh /home/mlops/flight-delay/backup_mlflow.sh.next
+          mv -f /home/mlops/flight-delay/backup_mlflow.sh.next /home/mlops/flight-delay/backup_mlflow.sh
+
+      - name: Back up the MLflow database and artifacts
+        run: |
+          bash /home/mlops/flight-delay/backup_mlflow.sh

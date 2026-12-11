@@ -200,12 +200,10 @@ def verify_bundle(bundle, digest):
     if file_identity(manifest_path)["sha256"] != digest:
         raise ValueError("Bundle manifest digest differs")
     manifest = json.loads(manifest_path.read_bytes())
+    root = Path(os.path.abspath(bundle))
     for name, expected in manifest["files"].items():
-        path = (bundle / name).resolve()
-        if (
-            not path.is_relative_to(bundle.resolve())
-            or file_identity(path)["sha256"] != expected
-        ):
+        path = Path(os.path.abspath(root / name))
+        if not path.is_relative_to(root) or file_identity(path)["sha256"] != expected:
             raise ValueError(f"Bundle artifact digest differs: {name}")
     if (
         manifest["refit"] != "tr_v_t"

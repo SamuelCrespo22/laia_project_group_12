@@ -243,6 +243,16 @@ def test_stages_build_a_candidate_from_coreset_and_rounds(pipeline_config):
     bundle = pipeline.model_dir / "candidate" / "bundle"
     manifest = verify_bundle(bundle, trained["bundle_sha256"])
     assert manifest["rate_freeze_at"] == "2024-02-08T00:00:00+00:00"
+    # DVC's symlink cache links each output file to a cache outside the bundle.
+    cache = pipeline.model_dir / "dvc-cache"
+    linked = pipeline.model_dir / "linked"
+    shutil.copytree(bundle, cache)
+    for stored in cache.rglob("*"):
+        if stored.is_file():
+            link = linked / stored.relative_to(cache)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(stored)
+    assert verify_bundle(linked, trained["bundle_sha256"]) == manifest
 
     holdout = continuous.read_json(pipeline.model_dir / "holdout.json")
     assert holdout["support"] == summary["holdout"]["flights"] == 150

@@ -227,6 +227,27 @@ def test_load_published_splits_valid(tmp_path):
         assert path.name == f"{name}.parquet"
 
 
+def test_load_published_splits_through_dvc_symlinks(tmp_path):
+    """Resolve relative paths from the repository, not the DVC symlink cache."""
+
+    cache = tmp_path / "dvc" / "cache" / "files" / "md5"
+    run_dir = tmp_path / "repo" / "data" / "processed" / "runs" / "continuous"
+    cache.mkdir(parents=True)
+    run_dir.mkdir(parents=True)
+    splits = {}
+    for name in ("train", "validation", "test"):
+        (cache / name).touch()
+        (run_dir / f"{name}.parquet").symlink_to(cache / name)
+        splits[name] = {"path": f"data/processed/runs/continuous/{name}.parquet"}
+    (cache / "manifest").write_text(json.dumps({"splits": splits}), encoding="utf-8")
+    manifest_path = run_dir.parent.parent / "continuous_split_manifest.json"
+    manifest_path.symlink_to(cache / "manifest")
+
+    paths = load_published_splits(manifest_path)
+
+    assert paths == {name: cache / name for name in ("train", "validation", "test")}
+
+
 def test_load_published_splits_missing_manifest(tmp_path):
     """Reject a missing manifest file."""
 

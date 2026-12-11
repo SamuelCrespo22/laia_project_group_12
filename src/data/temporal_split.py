@@ -102,7 +102,7 @@ def load_published_splits(
     names=SPLIT_NAMES,
 ):
     """Resolve and validate the published temporal dataset paths."""
-    manifest_file = Path(manifest_path).resolve()
+    manifest_file = Path(os.path.abspath(manifest_path))
 
     if not manifest_file.is_file():
         raise FileNotFoundError(f"Temporal split manifest not found: {manifest_file}")

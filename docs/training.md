@@ -1024,6 +1024,48 @@ Timing, memory and the bundle digest are not compared. The digest covers
 `fit.json`, which holds the fit time. `tests/test_tuning.py` checks that two
 identical runs pass and that a different model fails.
 
+### Evidence, 11 December 2026
+
+Both smoke runs used the same settings: `--profile smoke --smoke-days 1
+--promotion dry-run --threads 1 --tuning optuna --trials 1`. Both logged to the
+VM 1 MLflow, experiment `flight-delay/nodrift-retraining/smoke`.
+
+| | Docker | Colab |
+|---|---|---|
+| Where | `docker/Dockerfile.train` image (commit `07e377f`), 1 CPU, 2304 MiB | `notebooks/colab_training.ipynb` (commit `239f3e9`), Tailscale to VM 1 |
+| Runtime | `docker`, Python 3.12.16, lock verified | `colab`, Python 3.12.16, lock verified |
+| Candidate run | `87625ae3bfc34abdb88cf5d11a7c60bc` | `f550bd56e6f649aa95c403236e08491b` |
+| Study run | `optuna-fixed-20261211T193601Z` | `optuna-fixed-20261211T204635Z` (`c2e97ce9…`) |
+| Version | 9 (`smoke-test`) | 11 (`smoke-test`) |
+| Validation Macro-F1 (17,503 flights) | 0.572968 | 0.572968 |
+| Champion v4, dry-run | 0.622448, not promoted | 0.622448, not promoted |
+
+Running `scripts/compare_training_runs.py` on the two runs passed 54 of 55
+checks. These were identical, with a difference of 0 on every numeric value,
+so no tolerance was needed:
+
+- the train and validation splits;
+- the validation population and the coreset;
+- the frozen configuration, the lock and the Python version;
+- the features, parameters and hyperparameters;
+- the validation predictions hash and confusion matrix;
+- every validation metric, including the log loss;
+- the probabilities of the 500 verification rows;
+- the trial's parameters and metrics.
+
+The one difference is `git.commit`. Between the two commits only the
+notebook and this document changed.
+
+In MLflow, the Colab run is complete:
+
+- the study run holds `study.db`, `trials.csv` and `search_space.json`;
+- `trial-000` and the candidate are its nested runs;
+- version 11 is `READY` and loads with `mlflow.pyfunc.load_model`.
+
+The aliases after both runs are `champion`=4 and `staging`=6, with
+`smoke-test` on the latest smoke. An earlier Docker run with 5 days and 3
+trials was stopped by hand; its study and trial runs are marked `KILLED`.
+
 ### Compatibility with DVC and continuous training
 
 The fixed path is unchanged when `--tuning none`, and the continuous pipeline

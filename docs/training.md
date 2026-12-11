@@ -579,8 +579,11 @@ choices, and how they were checked against champion version 4, are in
 
 On VM 1, dispatch `training.yml` with `pipeline: continuous`, a `profile`
 (`smoke` or `full`) and a `promotion` mode (`dry-run` by default; `apply` only
-on `main`). A drift or degradation alert does not dispatch it: the alerts
-(#47) go to Discord, and retraining is started by hand.
+on `main`). It is also started by input drift: when the hourly drift report
+finds drifted features on a new complete flight day, `monitoring-reports.yml`
+dispatches it with the inputs of `monitoring.retrain` (`continuous`, `smoke`,
+`dry-run`), at most once per day (`docs/docker_packaging.md`). A drop in Macro
+F1 does not start it, since labels arrive late.
 
 1. The `export-rounds` job runs on VM 2, where the traffic log lives. It runs
    `python -m src.data.rounds` from the checked-out code in the deployed serving

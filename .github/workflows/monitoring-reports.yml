@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "15 * * * *"
   workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: Start a retraining on VM 1 even without drift
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -44,3 +49,47 @@ jobs:
           docker compose -f compose.vm2.yml run --rm --no-deps \
             -v /opt/flight-delay/reports:/app/reports \
             api python -m src.monitoring.drift
+
+  retrain:
+    name: retrain on drift
+    needs: drift
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 10
+    permissions:
+      actions: write
+
+    steps:
+      - name: Decide from the drift report
+        id: decide
+        env:
+          FORCE: ${{ inputs.force_retrain }}
+        run: |
+          args=()
+          if [[ $FORCE == true ]]; then args+=(--force); fi
+          decision=$(docker compose -f compose.vm2.yml run --rm --no-deps \
+            -v /opt/flight-delay/reports:/app/reports \
+            api python -m src.monitoring.retrain "${args[@]}" | tail -n 1)
+          jq -r .reason <<< "$decision"
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+
+      - name: Start the training on VM 1
+        if: fromJSON(steps.decide.outputs.decision).retrain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ steps.decide.outputs.decision }}
+          WORKFLOW: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/training.yml
+        run: |
+          github() { curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          active=$(github "$WORKFLOW/runs?per_page=20" | jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if (( active > 0 )); then
+            echo "A training run is still active; none started"
+            exit 0
+          fi
+          jq -c '{ref: "main", inputs: .inputs}' <<< "$DECISION" | github -X POST "$WORKFLOW/dispatches" -d @-
+          jq -r '"Started training.yml with \(.inputs | tostring)"' <<< "$DECISION"
+          day=$(jq -r '.day // empty' <<< "$DECISION")
+          if [[ -n $day ]]; then
+            docker compose -f compose.vm2.yml run --rm --no-deps \
+              -v /opt/flight-delay/reports:/app/reports \
+              api python -m src.monitoring.retrain --record "$day"
+          fi

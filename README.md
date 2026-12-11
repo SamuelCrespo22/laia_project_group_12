@@ -24,9 +24,10 @@ input drift and label shift detection, and alerts to Discord through
 Alertmanager. Since 7 December VM 2 serves the No-Drift model (`champion`
 version 4).
 
-Not on `main`: training from GitHub Actions on the VM 1 runner, with DVC and
-continuous training on the labelled live rounds. It works on the
-`feature/5.2-dvc-continuous-training` branch; see
+Training runs from GitHub Actions on the VM 1 runner, with DVC and continuous
+training on the labelled live rounds (bonus), started by hand. The scheduled
+jobs of the VMs (monitoring reports, model check, MLflow backup) are GitHub
+Actions workflows on their runners. See
 [docs/milestones_and_issues.md](docs/milestones_and_issues.md).
 
 ## Documentation
@@ -38,22 +39,21 @@ continuous training on the labelled live rounds. It works on the
 | [docs/docker_packaging.md](docs/docker_packaging.md) | Images, Compose stack, VM operations and MLflow backups |
 | [docs/training.md](docs/training.md) | Training decisions and validation, No-Drift champion and ablations |
 | [nodrift_training/README.md](nodrift_training/README.md) | Frozen code that trained the No-Drift champion |
-| [docs/nodrift-deployment.md](docs/nodrift-deployment.md) | No-Drift model serving and deployment (Portuguese) |
-| [docs/nodrift-mlflow.md](docs/nodrift-mlflow.md) | No-Drift import into MLflow (Portuguese) |
-| [docs/nodrift-replay.md](docs/nodrift-replay.md) | No-Drift replay validation (Portuguese) |
-| [docs/nodrift-temporal-audit.md](docs/nodrift-temporal-audit.md) | No-Drift temporal audit and monthly evaluation (Portuguese) |
+| [docs/model_deployment.md](docs/model_deployment.md) | No-Drift model serving and deployment (Portuguese) |
+| [docs/feature_replay.md](docs/feature_replay.md) | No-Drift replay validation (Portuguese) |
+| [docs/feature_availability.md](docs/feature_availability.md) | No-Drift temporal audit and monthly evaluation (Portuguese) |
 | [docs/milestones_and_issues.md](docs/milestones_and_issues.md) | Roadmap |
 
 ## Repository
 
 ```text
-.github/workflows/  CI, Docker CI, CD and manual training
+.github/workflows/  CI, CD, training on VM 1 and the scheduled VM jobs
 configs/            All project parameters, the modular overlay and the No-Drift MLflow requirements
 data/               raw (Git LFS), processed (ignored), reference statistics
 docker/             Serving and training images, Compose stack
 nodrift_training/   Frozen Colab code that trained the No-Drift champion (not linted or tested)
 notebooks/          EDA and live drift analysis
-scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test, No-Drift import, validation and audit
+scripts/            BTS ingestion, temporal splits, VM 2 deployment, VM 1 MLflow backup, smoke test, evidence collection, No-Drift validation and audit
 src/api/            FastAPI service
 src/data/           Data contract, preprocessing, dataset build, splits
 src/features/       No-Drift features, replay and temporal audit
@@ -142,7 +142,11 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | :--- | :--- | :--- |
 | `ci.yml` | Pull requests and pushes to `main` | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack) |
 | `cd.yml` | `ci.yml` succeeded on a push to `main` | `publish-image` publishes the serving and training images of the tested commit to GHCR, tagged with its SHA, then `deploy-vm2` deploys the serving image to VM 2 |
-| `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). The version on `main` is a placeholder with no data; the working workflow, with the fixed and continuous pipelines, is on `feature/5.2-dvc-continuous-training` (#43, #48) |
+| `training.yml` | Manual | *Training on VM1*: the `fixed` pipeline retrains the chosen configuration on 2022–2023, `continuous` adds the labelled rounds exported from VM 2 (`dvc repro`, `dvc push`); registers the candidate and, with `promotion: apply` on `main`, may move `champion` and install it on VM 2 (#43, #48) |
+| `deploy-champion.yml` | Manual | *Ativar champion na VM2*: installs the current `champion` on VM 2 and checks its version on `/health` |
+| `deploy-model.yml` | Every hour at :40 UTC | Runs `deploy_model.sh` on VM 2 in case a promotion was not followed by a deployment; does nothing when the version is installed |
+| `monitoring-reports.yml` | Every hour at :15 UTC, and manual | Performance report per mode and drift report on VM 2 |
+| `backup-mlflow.yml` | Every day at 03:10 UTC, and manual | Backs up the MLflow database and artifacts on VM 1 |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot
 (`.github/dependabot.yml`) proposes weekly updates for the actions and new

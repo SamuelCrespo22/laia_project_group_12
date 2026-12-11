@@ -194,8 +194,9 @@ traffic with it (`monitoring.drift` in the config).
   are reported but never count for a verdict: `MONTH` and `DAY_OF_WEEK`
   (PSI ~8–9 every day, against the whole split), and per round the departure
   and arrival times and blocks. Of the rest, only the input columns of the
-  served model count: the No-Drift bundle's manifest when `NODRIFT_CLASSIFY=1`,
-  otherwise `MODEL_PATH`. The others are context.
+  served model count: the No-Drift bundle's manifest when `PERIOD_CLASSIFY=1`
+  (or the older `NODRIFT_CLASSIFY=1`), otherwise `MODEL_PATH`. The others are
+  context.
 - **Measure:** Population Stability Index, `sum((a - e) * ln(a / e))` over
   buckets, with empty buckets floored at 0.0001. Categories below 0.5% of a
   day (2% of a round) are pooled into `<other>`, and values never seen in

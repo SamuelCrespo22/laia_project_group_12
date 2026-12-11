@@ -562,8 +562,62 @@ after installing the model.
 ### Evidence
 
 Tests: `tests/test_continuous.py` and `tests/test_rounds.py` run every stage on
-synthetic data, and run registration against a local SQLite MLflow. No run on
-the VMs is recorded yet.
+synthetic data, and run registration against a local SQLite MLflow, including a
+candidate bundle whose files are DVC cache links.
+
+**Smoke on the VMs, 11 December 2026.** Workflow run 48791907697 at commit
+`b63fe6e`, with `pipeline=continuous`, `profile=smoke`, `smoke_days=5` and
+`promotion=dry-run`. Every job step passed in 8 min 36 s: 2 min 08 s for the
+export on VM 2, and 5 min 46 s for `dvc add`, `dvc repro`, `dvc push` and
+registration on VM 1. The values below were read on VM 1 after the run, from
+the runner checkout, `/home/mlops/dvc` and the MLflow REST API.
+
+- **Rounds incorporated** (`rounds.json`). 457,000 received flights; none were
+  unmatched in BTS, none disagreed with BTS labels and none were duplicates.
+  - Training days: 1–5 February 2024, 87,848 flights; 4,391 were sampled into
+    the coreset (`incremental`, 5%).
+  - Held-out days: 23–27 February 2024, 60,581 flights.
+  - The smoke base coreset holds 13,680 rows.
+- **DVC versions the data.** `dvc.lock` records all 10 stages, and
+  `data/rounds.dvc` records the rounds folder. The cache and the `vm1` remote
+  each hold 168 objects (285 MB) after `dvc push --run-cache`.
+- **MLflow records the matching lock.** Run `ecf2e8d133d744928ac53b1a70b23bd3`
+  in `flight-delay/continuous-training/smoke` has these tags:
+  - `dvc.lock_sha256` = `60620ed0…2df2247`, the sha256 of the `dvc.lock` left
+    on VM 1;
+  - `data.version` = `a9467d78…3292ff`, the md5 that `dvc.lock` gives
+    `data/rounds/labelled_rounds.parquet`;
+  - 27 `dvc.md5.*` tags and `git.commit` = `b63fe6e`.
+
+  The `dvc/` artifacts hold `dvc.lock`, `dvc.yaml`, `rounds.dvc` and
+  `dvc-versions.json`. Model version 7 is `READY` under the `smoke-test` alias
+  and carries the same `data_version` and `dvc_lock_sha256`.
+- **Promotion on the held-out rounds (dry-run)**, on the same 60,581 flights
+  (`population_sha256` `a956c576…`):
+
+  | Model | Macro-F1 |
+  |---|---:|
+  | Candidate | 0.5948 |
+  | Champion v4 | 0.6246 |
+  | Control v6 | 0.6232 |
+  | Dummy | 0.3059 |
+
+  `promotion_would_pass=False`, as expected from a five-day smoke coreset.
+  `control.same_base_coreset=False`, because the smoke limits the base sample;
+  v6's coreset is `064b1fb0…`. The aliases after the run are `champion`=4,
+  `staging`=6 and `smoke-test`=7, so the champion is unchanged.
+
+Earlier smoke attempts failed and were fixed:
+
+| Commit | Fix |
+|---|---|
+| `8183429` | The DVC remote user goes in the URL, so the local URL override is valid |
+| `57ec204` | `USER` is passed to the container, whose uid has no passwd entry |
+| `458098b` | DVC-linked outputs are read from the repository path |
+| `b63fe6e` | The bundle is copied before MLflow saves the model |
+
+Failed run `1c37751962af…` is left in the smoke experiment; it registered no
+model version.
 
 
 ## Experimental and operational pipelines

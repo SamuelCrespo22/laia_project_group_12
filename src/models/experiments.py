@@ -688,13 +688,23 @@ def suggest(trial, space, base, context=None):
 
 
 def optimize(
-    study, space, base, evaluate, trials, *, context=None, batch=1, enqueue_base=False
+    study,
+    space,
+    base,
+    evaluate,
+    trials,
+    *,
+    context=None,
+    batch=1,
+    enqueue_base=False,
+    after_batch=None,
 ):
     """Run ``trials`` completed Optuna trials over ``base`` (resumable).
 
     ``evaluate(trials, candidates)`` scores one batch and returns one value per
     candidate. With ``enqueue_base`` the base itself is the first trial
-    (marked ``reference``) and is evaluated as is.
+    (marked ``reference``) and is evaluated as is. ``after_batch(study)`` runs
+    once the batch's results are stored, e.g. to snapshot the study.
     """
     import optuna
 
@@ -726,4 +736,6 @@ def optimize(
             raise
         for trial, value in zip(asked, values):
             study.tell(trial, value)
+        if after_batch is not None:
+            after_batch(study)
     return study

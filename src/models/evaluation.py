@@ -165,6 +165,8 @@ def evaluate_bundle(
     class_counts = np.asarray(read_json(bundle / "transform.json")["class_counts"])
     prior = class_counts / class_counts.sum()
     population = hashlib.sha256()
+    # Predicted classes in population order: equal hashes mean equal predictions.
+    predicted = hashlib.sha256()
     days = (
         eligible_training_days(validation, batch_size)
         if targets is None
@@ -191,7 +193,9 @@ def evaluate_bundle(
             proba = model.predict_proba(matrix).astype(np.float64)
             proba /= proba.sum(axis=1, keepdims=True)
             labels = order[block.delay_severity.to_numpy()]
-            counts.update(labels, order[proba.argmax(axis=1)], proba)
+            classes = proba.argmax(axis=1)
+            predicted.update(classes.astype("i1").tobytes())
+            counts.update(labels, order[classes], proba)
             dummy.update(
                 labels,
                 np.repeat(CLASSES[int(prior.argmax())], len(block)),
@@ -201,6 +205,7 @@ def evaluate_bundle(
         **counts.result(),
         "dummy_macro_f1": dummy.result()["macro_f1"],
         "population_sha256": population.hexdigest(),
+        "predictions_sha256": predicted.hexdigest(),
     }
 
 

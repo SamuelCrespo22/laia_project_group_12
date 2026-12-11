@@ -479,7 +479,8 @@ registry for the end-to-end smoke and dry-run path.
 `dry-run` re-evaluates the champion on the candidate's exact validation population.
 It records candidate, Dummy and champion Macro-F1 in `promotion/comparison.json`,
 and it never writes the `champion` alias. `apply` moves `champion` when the rule
-passes. `--no-promote` remains an alias of `disabled`. The CLI default stays `apply`.
+passes. `--no-promote` remains an alias of `disabled`. Since #84 the CLI default
+is `dry-run`: `champion` only moves with an explicit `apply`.
 The VM1 workflow defaults to `dry-run`. It refuses `apply` outside `main`. Its VM2
 job runs only after an applied promotion on `main`. A dry-run or disabled job
 compares the champion alias before and after training and fails if it changed.
@@ -799,6 +800,284 @@ from GHCR, VM 1 and the MLflow REST API after the run.
   0.5948, champion v4 0.6246, control v6 0.6232, `promotion_would_pass=False`.
   The aliases after the run are `champion`=4, `staging`=6 and `smoke-test`=8.
 
+
+## Issue #84 — one pipeline in Docker and Colab
+
+Docker and Google Colab run the same training pipeline, through the same
+entrypoint and options:
+
+```sh
+python -m src.models.train --config configs/config.yaml --mode fixed \
+  --profile smoke --smoke-days 1 --promotion dry-run --threads 1 \
+  --tuning optuna --trials 1
+```
+
+Neither the notebook nor the workflow holds training logic. Both only prepare
+the environment and call this command.
+
+### Options
+
+| Option | Effect |
+|---|---|
+| `--tuning none` (default) | Fits the frozen winner's hyperparameters (`configs/feature_selection.yaml`) |
+| `--hyperparameters FILE` | Fits XGBoost parameters from a YAML or JSON file, optionally under `xgb:`; parameters it leaves out keep their frozen values |
+| `--tuning optuna` | Runs an Optuna study on the coreset, then fits the final model with the best trial |
+| `--trials N` | Completed trials the study must reach (default `training.tuning.trials`, or `smoke_trials` for a smoke run) |
+| `--resume-study RUN_ID` | Continues the study stored in that MLflow run |
+| `--study-name NAME` | Names a new study (default `fixed-<UTC time>`) |
+| `--threads N`, `--memory-reserve-mb N` | Computational resources; they override `training.fixed` and are recorded on the run |
+| `--promotion` | `dry-run` by default: the candidate is registered, and `champion` moves only with an explicit `apply` (on `main`, VM 1) |
+
+Resources set how much of the machine the run uses, never what it computes.
+Docker also gets its CPU and RAM limits from `docker run`, and Colab from its
+runtime type. The lock installs `xgboost-cpu`, so training is CPU-only on both.
+A different number of threads can change the floating-point results, so runs
+meant to be equivalent keep the same `--threads`.
+
+### The same environment
+
+| | Docker | Colab |
+|---|---|---|
+| Code | The image built from the commit (`docker/Dockerfile.train`) | `git clone` of the branch; the commit goes on the run |
+| Python | `python:3.12-slim`, pinned by digest: 3.12.16 | uv installs `training.runtime.python_version` (3.12.16) in `/content/venv` |
+| Packages | `docker/requirements-training.lock`, `--require-hashes` | The same lock, `uv pip sync --require-hashes` |
+| Data | `data/raw` from Git LFS, mounted read-only | `data/raw` from Git LFS |
+| Configuration, seeds | `configs/` of the commit | `configs/` of the commit |
+| Splits, coreset, features | Rebuilt by the pipeline from the data and seed | Rebuilt by the pipeline from the data and seed |
+| MLflow | `MLFLOW_TRACKING_URI` of VM 1 | VM 1 through Tailscale |
+
+`TRAINING_PLATFORM` is `docker` in the image and `colab` in the notebook. On
+those two platforms `src/models/runtime.py` refuses to train unless:
+
+- Python is exactly `training.runtime.python_version`;
+- every package of the lock that applies to the platform is installed at its
+  locked version.
+
+Elsewhere (a developer checkout, CI) the check is only recorded. The runtime
+(platform, Python, CPU count, RAM, lock hash, mismatches) is logged as
+`environment/runtime.json` and as the tags `training.platform`, `env.python`,
+`env.runtime_verified` and `resources.*`. When the base image changes,
+`training.runtime.python_version` changes with it;
+`tests/test_tuning.py` checks that the two stay consistent.
+
+### Running in Docker
+
+On VM 1, dispatch `training.yml` with `pipeline: fixed` and the new inputs:
+
+- `tuning` (`none` or `optuna`);
+- `trials`;
+- `resume_study`.
+
+The job builds and pushes the image as before, and passes `--threads` from
+`training.fixed.threads`. On any other Docker host, build from a clean checkout,
+because a Windows checkout with CRLF line endings changes the lock hash:
+
+```sh
+docker build -f docker/Dockerfile.train -t laia-training .
+docker run --rm -e MLFLOW_TRACKING_URI=http://<vm1>:5000 \
+  -e GIT_COMMIT=$(git rev-parse HEAD) -e GIT_BRANCH=$(git branch --show-current) \
+  -v "$PWD/data/raw:/app/data/raw:ro" -v "$PWD/runs/processed:/app/data/processed" \
+  -v "$PWD/runs/models:/app/models" laia-training \
+  python -m src.models.train --mode fixed --output-dir models/docker-smoke \
+  --profile smoke --smoke-days 1 --promotion dry-run --threads 1 --tuning optuna --trials 1
+```
+
+### Running in Colab
+
+Open `notebooks/colab_training.ipynb` and set the first cell (`BRANCH`, the
+pipeline options). Then add the Colab secrets:
+
+- `TS_AUTHKEY`, a Tailscale auth key of the project tailnet;
+- `GITHUB_TOKEN`, only if the repository becomes private.
+
+Run the cells in order:
+
+1. Clone the branch and pull `data/raw` from LFS.
+2. Install uv (the version pinned in `requirements.lock`), Python 3.12.16 and
+   the training lock into `/content/venv`, then run the runtime check.
+3. Start Tailscale in userspace mode with an HTTP proxy on `localhost:1055`.
+   This is the connection used earlier for the feature study. VM 1 is
+   `laia-g12-vm1` on the tailnet, and only the training process goes through
+   the proxy.
+4. Run the command above with `TRAINING_PLATFORM=colab`.
+5. Print the run, version, metrics and hashes.
+6. Optionally compare the run with a Docker run.
+
+No credential is stored in the repository or written to a cell output.
+
+### Optuna in the pipeline
+
+`src/models/tuning.py` runs after sampling and feature engineering, before the
+final fit:
+
+- **Data.** The engineered coreset is split at `training.tuning.validation_start`,
+  which must be an inner sampling boundary. The default is 2023-02-15, the
+  start of T. Trials fit on the sampled flights before it and are scored on
+  the sampled flights from it on. Rates and vocabularies freeze at that date,
+  and the training rows matured before it, as in the historical `tr_v` refit.
+  Scoring uses the coreset rows of T. Their class mix is natural (the class
+  quotas are proportional), but within each class they are weighted by
+  leverage, so the score is a cheap proxy that ranks trials, not an estimate
+  of production Macro-F1. The official validation split is never used to
+  choose. It scores only the final candidate and the champion.
+- **Search.** `experiments.optimize`, the loop of the experimental studies,
+  with a TPE sampler seeded by `training.seed`. The space
+  (`training.tuning.search_space`) uses the declaration format of
+  `configs/experimental_optimization.yaml` and the ranges of the joint study
+  behind the frozen winner. It must name every frozen XGBoost parameter. Trial
+  0 is the frozen winner itself, so the best trial never scores below it on
+  the tuning split.
+- **Final fit.** The best trial's parameters replace the frozen ones. The
+  model is fitted on the whole coreset by the same `fit_bundle`, and evaluated
+  and registered like a fixed run. `frozen.json` in the bundle records
+  `trial: optuna#<number>`; the study is named by the run's tags.
+
+### MLflow layout and recovery
+
+All runs go to the experiment `flight-delay/nodrift-retraining`, or
+`flight-delay/nodrift-retraining/smoke` for a smoke run:
+
+```text
+optuna-<study>                  study run   (optuna.role=study)
+├── trial-000 … trial-NNN       trial runs  (optuna.role=trial)
+└── fixed-retraining-<profile>  the final candidate, registered as a model version
+```
+
+- **Study run.**
+  - Tags: `study.*` (the identity below), `git.commit`, `training.platform`
+    and the session that last resumed it.
+  - Parameters: sampler, seed, objective, split.
+  - Artifacts: `tuning/study.db` (the Optuna SQLite storage), `trials.csv`,
+    `search_space.json`.
+  - Metrics: `best_tuning_macro_f1` and `complete_trials`, by step.
+  - When the candidate is registered: `candidate_run_id` and
+    `registered_version`.
+- **Trial run.**
+  - Parameters: the trial's flattened configuration.
+  - Metrics: `tuning_macro_f1`, log loss, accuracy, balanced accuracy, ROC AUC
+    and per-class F1, plus fit and scoring time and peak RSS.
+  - Tags: `optuna.trial_number`, `optuna.reference` and `resources.threads`.
+  - The run is `FINISHED`, or `FAILED` if its fit failed or the session was
+    interrupted.
+- **Candidate run.** Everything a fixed run logs (see Issue #43), plus:
+  - the tags `optuna.study_run_id`, `optuna.best_trial` and
+    `hyperparameters.source` (`frozen`, `file` or `optuna`);
+  - the artifacts `tuning/summary.json` and
+    `registry/verification_predictions.csv` (the classes and probabilities of
+    the 500 verification rows);
+  - `predictions_sha256` in `report.json`, a hash of every validation class in
+    population order.
+
+  The model version carries `hyperparameters.source`, `training.platform` and
+  `env.python`.
+
+The database is uploaded after every trial. `--resume-study <study run id>`
+downloads it and continues until `--trials` trials are complete, in Docker or
+Colab, whichever ran the earlier trials. Before it does, it checks that the
+study's identity is unchanged. The identity is:
+
+- the train split's content hash (the split manifest names a random run id,
+  so its hash identifies a run, not data);
+- the frozen configuration and `coreset_sha256`;
+- the profile and smoke days;
+- the seed, tuning split, objective, search space and base parameters.
+
+Any difference refuses the resume and leaves the study run as it was. The
+resumed session reopens the same study run, marks the trials an interrupted
+session left `RUNNING` as `FAILED`, and nests a new candidate under it.
+Optuna's sampler is reseeded on resume, so a resumed study does not repeat the
+suggestions an uninterrupted one would have made. Each trial's configuration
+stays in the study as the `configuration` user attribute.
+
+Any trial, model or artifact can be recovered from MLflow:
+
+- `mlflow.pyfunc.load_model("models:/flight-delay-severity/<version>")`;
+- `optuna.load_study(storage="sqlite:///<downloaded study.db>")`;
+- `python -m src.models.restore --run-id <candidate run>`, for the code,
+  configuration, coreset indices and image.
+
+### Equivalence between Docker and Colab
+
+```sh
+python -m scripts.compare_training_runs <docker run id> <colab run id>
+```
+
+The script reads both candidate runs and their studies from MLflow. These
+must be identical:
+
+- the commit, Python version and lock hash;
+- the content hashes of the train and validation splits, and the hashes of
+  the validation population, frozen configuration and coreset;
+- the feature lists, run parameters and chosen hyperparameters;
+- the training and eligible row counts;
+- the validation predictions hash and confusion matrix;
+- the trial numbers, the best trial and every trial's parameters.
+
+Count-based metrics (F1, precision, recall, accuracy, supports, in validation
+and in every trial) must agree to 1e-12, because equal predicted classes give
+equal confusion matrices. Two tolerances are allowed:
+
+- **Probabilities, 1e-6.** On the verification rows. XGBoost predicts in
+  float32, and 1e-6 is about eight float32 steps at 1.0. That leaves room for
+  a different instruction order on another CPU, and is far below what a
+  different model would produce.
+- **Log losses and ROC AUC, 1e-6.** They average those probabilities.
+
+Timing, memory and the bundle digest are not compared. The digest covers
+`fit.json`, which holds the fit time. `tests/test_tuning.py` checks that two
+identical runs pass and that a different model fails.
+
+### Evidence, 11 December 2026
+
+Both smoke runs used the same settings: `--profile smoke --smoke-days 1
+--promotion dry-run --threads 1 --tuning optuna --trials 1`. Both logged to the
+VM 1 MLflow, experiment `flight-delay/nodrift-retraining/smoke`.
+
+| | Docker | Colab |
+|---|---|---|
+| Where | `docker/Dockerfile.train` image (commit `07e377f`), 1 CPU, 2304 MiB | `notebooks/colab_training.ipynb` (commit `239f3e9`), Tailscale to VM 1 |
+| Runtime | `docker`, Python 3.12.16, lock verified | `colab`, Python 3.12.16, lock verified |
+| Candidate run | `87625ae3bfc34abdb88cf5d11a7c60bc` | `f550bd56e6f649aa95c403236e08491b` |
+| Study run | `optuna-fixed-20261211T193601Z` | `optuna-fixed-20261211T204635Z` (`c2e97ce9…`) |
+| Version | 9 (`smoke-test`) | 11 (`smoke-test`) |
+| Validation Macro-F1 (17,503 flights) | 0.572968 | 0.572968 |
+| Champion v4, dry-run | 0.622448, not promoted | 0.622448, not promoted |
+
+Running `scripts/compare_training_runs.py` on the two runs passed 54 of 55
+checks. These were identical, with a difference of 0 on every numeric value,
+so no tolerance was needed:
+
+- the train and validation splits;
+- the validation population and the coreset;
+- the frozen configuration, the lock and the Python version;
+- the features, parameters and hyperparameters;
+- the validation predictions hash and confusion matrix;
+- every validation metric, including the log loss;
+- the probabilities of the 500 verification rows;
+- the trial's parameters and metrics.
+
+The one difference is `git.commit`. Between the two commits only the
+notebook and this document changed.
+
+In MLflow, the Colab run is complete:
+
+- the study run holds `study.db`, `trials.csv` and `search_space.json`;
+- `trial-000` and the candidate are its nested runs;
+- version 11 is `READY` and loads with `mlflow.pyfunc.load_model`.
+
+The aliases after both runs are `champion`=4 and `staging`=6, with
+`smoke-test` on the latest smoke. An earlier Docker run with 5 days and 3
+trials was stopped by hand; its study and trial runs are marked `KILLED`.
+
+### Compatibility with DVC and continuous training
+
+The fixed path is unchanged when `--tuning none`, and the continuous pipeline
+(`dvc.yaml`, `src/models/continuous.py`) is untouched. It still calls
+`fit_bundle` and `register_fixed_candidate`, whose new arguments are
+optional. `tune()` takes engineered day files, a frozen configuration and a
+split date, so a later continuous stage can tune on its base and round
+features before its `train` stage, without a second implementation.
+Continuous training itself is outside this issue.
 
 ## Experimental and operational pipelines
 

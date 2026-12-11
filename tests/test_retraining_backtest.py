@@ -1,10 +1,14 @@
+import json
+
 import pandas as pd
 import pytest
 
 from src.models.experimental.retraining_backtest import (
     POLICIES,
+    Backtest,
     choose_plan,
     decide,
+    main,
     quotas,
     spread_days,
     week_bounds,
@@ -108,3 +112,159 @@ def test_plan_lowers_flights_only_when_days_cannot_fit():
 def test_fixed_days_are_kept():
     plan = choose_plan(BENCH, {**SETTINGS, "days_per_block": 5}, 13, [109, 82, 136])
     assert plan["days_per_block"] == 5
+
+
+# The stages around the expensive ones, with fake models, scores and signals:
+# no replay, no fit and no data are needed.
+SIGNALS = {
+    "global_psi_max": 0.1,
+    "global_drifted": [],
+    "seasonal_psi_max": 0.16,
+    "seasonal_drifted": [],
+    "label_psi": 0.01,
+}
+
+
+def fake_stages(monkeypatch):
+    from src.data.preprocessor import CLASSES
+
+    def model(self, index):
+        key = "initial" if index == 0 else f"cutoff-{index}"
+        if index:
+            (self.root / "models" / key).mkdir(parents=True, exist_ok=True)
+        return key, self.root / "models" / key / "bundle"
+
+    def score(self, key, bundle, index):
+        f1 = 0.6 - 0.01 * index + (0.02 if key != "initial" else 0.0)
+        result = {
+            "macro_f1": f1,
+            "per_class": {c: {"f1": f1} for c in CLASSES},
+            "support": 100,
+            "seconds": 0.5,
+        }
+        path = self.root / "scores" / key / f"week-{index:02d}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result), encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(Backtest, "model", model)
+    monkeypatch.setattr(Backtest, "score", score)
+    monkeypatch.setattr(Backtest, "signals", lambda self, index: dict(SIGNALS))
+    monkeypatch.setattr(Backtest, "fit_seconds", lambda self, key: 2.0)
+
+
+def test_run_and_log_through_the_command_line(tmp_path, monkeypatch):
+    import mlflow
+
+    fake_stages(monkeypatch)
+    workspace = tmp_path / "backtest"
+    workspace.mkdir()
+    plan = {"days_per_block": 3, "flights_per_week": 6000, "estimated_seconds": 1}
+    (workspace / "benchmark.json").write_text(json.dumps({"plan": plan}))
+    (workspace / "initial").mkdir()
+    (workspace / "initial" / "initial.json").write_text(json.dumps({"rows": 700}))
+    common = ["--workspace", str(workspace), "--max-weeks", "3"]
+
+    main(["run", *common, "--flights-per-week", "500", "--days-per-block", "2"])
+
+    results = json.loads((workspace / "results.json").read_text())
+    policies = results["policies"]
+    assert sorted(policies) == sorted(POLICIES)
+    assert policies["static"]["retrains"] == 0
+    assert policies["weekly"]["retrains"] == 2  # never after the last week
+    assert [w["model"] for w in policies["weekly"]["weeks"]] == [
+        "initial",
+        "cutoff-1",
+        "cutoff-2",
+    ]
+    assert policies["every_4_weeks"]["retrains"] == 0
+    assert policies["weekly"]["mean_macro_f1"] > policies["static"]["mean_macro_f1"]
+    assert results["plan"]["flights_per_week"] == 500
+    assert results["checkpoints"] == ["cutoff-1", "cutoff-2"]
+    for name in (
+        "weekly_macro_f1",
+        "weekly_f1_per_class",
+        "policy_tradeoff",
+        "weekly_signals",
+    ):
+        assert (workspace / "plots" / f"{name}.png").is_file()
+
+    uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    main(["log", *common])
+    mlflow.set_tracking_uri(uri)
+    runs = mlflow.search_runs(experiment_names=["flight-delay/retraining-backtest"])
+    assert len(runs) == 1 + len(POLICIES)
+    weekly = runs[runs["tags.mlflow.runName"] == "weekly"].iloc[0]
+    assert weekly["metrics.retrains"] == 2
+    history = mlflow.MlflowClient().get_metric_history(weekly.run_id, "week_macro_f1")
+    assert sorted(m.step for m in history) == [0, 1, 2]
+
+
+def test_log_refuses_production_experiments(tmp_path, monkeypatch):
+    backtest = Backtest(
+        "configs/retraining_backtest.yaml",
+        {"workspace": str(tmp_path), "experiment_name": "flight-delay"},
+    )
+    with pytest.raises(ValueError, match="production"):
+        backtest.log()
+
+
+def test_the_period_must_stay_before_test(tmp_path):
+    with pytest.raises(ValueError, match="before test"):
+        Backtest(
+            "configs/retraining_backtest.yaml",
+            {
+                "workspace": str(tmp_path),
+                "period": {"start": "2023-07-01", "end": "2023-11-01"},
+            },
+        )
+
+
+def test_unknown_policies_are_refused(tmp_path, monkeypatch):
+    fake_stages(monkeypatch)
+    (tmp_path / "benchmark.json").write_text(json.dumps({"plan": {}}))
+    backtest = Backtest(
+        "configs/retraining_backtest.yaml",
+        {"workspace": str(tmp_path), "max_weeks": 1, "policies": ["other"]},
+    )
+    with pytest.raises(ValueError, match="Unknown policy"):
+        backtest.run()
+
+
+def test_signals_of_a_week_drawn_like_training(tmp_path):
+    import numpy as np
+
+    backtest = Backtest(
+        "configs/retraining_backtest.yaml", {"workspace": str(tmp_path), "max_weeks": 1}
+    )
+    drift = backtest.config["monitoring"]["drift"]
+    reference = json.loads(open(drift["reference_path"], encoding="utf-8").read())
+    rng = np.random.default_rng(0)
+    rows = 3000
+    frame = {}
+    for name in drift["categorical_features"]:
+        shares = reference["categorical"][name]
+        values = [v for v in shares if not v.startswith("<")]
+        weights = np.array([shares[v] for v in values])
+        frame[name] = rng.choice(values, rows, p=weights / weights.sum())
+    for name in drift["numeric_features"]:
+        # The midpoint of a training decile bin, drawn with the bin's share.
+        edges = reference["numeric"][name]["edges"]
+        shares = np.array(reference["numeric"][name]["shares"])
+        bounds = [edges[0] - 1, *edges, edges[-1] + 1]
+        points = [(a + b) / 2 for a, b in zip(bounds, bounds[1:])]
+        frame[name] = rng.choice(points[: len(shares)], rows, p=shares / shares.sum())
+    frame["MONTH"], frame["DAY_OF_WEEK"] = "7", rng.choice(["1", "6"], rows)
+    frame["delay_severity"] = rng.choice(3, rows, p=[0.75, 0.15, 0.10])
+    week = tmp_path / "weeks" / "week-00"
+    week.mkdir(parents=True)
+    pd.DataFrame(frame).to_parquet(week / "2023-07-01.parquet", index=False)
+
+    signals = backtest.signals(0)
+
+    assert set(signals) == set(SIGNALS)
+    assert 0 <= signals["global_psi_max"] < 0.25
+    assert signals["global_drifted"] == []
+    assert signals["seasonal_psi_max"] >= 0
+    assert signals["label_psi"] is None or signals["label_psi"] >= 0

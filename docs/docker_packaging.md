@@ -130,6 +130,23 @@ python3 scripts/smoke_test.py http://10.17.0.176:8080/classify
 python3 scripts/smoke_test.py http://localhost:8080 --model-version 7   # on VM 2
 ```
 
+## Evidence for the report
+
+`scripts/collect_evidence.sh` writes one Markdown file with the state of a VM,
+each command shown with its output. It only reads, and of `.env` it prints only
+`IMAGE_TAG`, `MODEL_VERSION` and `NODRIFT_CLASSIFY`. Copy it next to the VM's
+compose file and run it as `mlops`:
+
+```bash
+scp scripts/collect_evidence.sh scripts/smoke_test.py mlops@<VM address>:flight-delay/
+bash collect_evidence.sh           # VM 1 or VM 2, from the compose file present
+bash collect_evidence.sh --smoke   # VM 2: also run the smoke test
+```
+
+- **VM 2:** image and model, `/health`, containers, Prometheus targets, active alerts, model deployments, the performance and drift reports.
+- **VM 1:** the MLflow container and its `champion`, and the backups.
+- **Both:** cron, the Actions runner and disk use.
+
 ## Model updates on VM 2
 
 Everything on VM 2 runs as the `mlops` user from `/home/mlops/flight-delay/`.

@@ -141,5 +141,6 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot
-(`.github/dependabot.yml`) proposes weekly updates for the actions, new digests
-of the Python 3.12 base image and the Python dependencies.
+(`.github/dependabot.yml`) proposes weekly updates for the actions and new
+digests of the Python 3.12 base image. Python dependencies are updated with
+`scripts/lock_requirements.sh`, and `pip-audit` fails CI on a known vulnerability.

@@ -181,10 +181,8 @@ def test_only_model_inputs_count_for_the_verdict(traffic_dir, tmp_path, smoke_mo
     assert shifted["drifted"] == [] and shifted["unseen_share"]["ORIGIN"] == 1.0
 
 
-def test_the_served_no_drift_bundle_decides_the_model_inputs(
-    traffic_dir, tmp_path, monkeypatch
-):
-    root = tmp_path / "nodrift"
+def test_the_served_bundle_decides_the_model_inputs(traffic_dir, tmp_path, monkeypatch):
+    root = tmp_path / "bundles"
     (root / "v4").mkdir(parents=True)
     (root / "current.json").write_text(json.dumps({"directory": "v4"}))
     (root / "v4" / "manifest.json").write_text(
@@ -195,15 +193,26 @@ def test_the_served_no_drift_bundle_decides_the_model_inputs(
     config = tmp_path / "config.yaml"
     config.write_text(
         json.dumps(
-            {"serving": {"traffic_dir": "unused"}, "monitoring": {"drift": SETTINGS}}
+            {
+                "serving": {"traffic_dir": "unused"},
+                "monitoring": {"drift": SETTINGS},
+                "compatibility": {
+                    "environment": {
+                        "PERIOD_CLASSIFY": "NODRIFT_CLASSIFY",
+                        "PERIOD_MODEL_ROOT": "NODRIFT_MODEL_ROOT",
+                    }
+                },
+            }
         )
     )
     reference = tmp_path / "reference.json"
     reference.write_text(json.dumps(REFERENCE))
     monkeypatch.setattr(drift, "DEFAULT_CONFIG_PATH", config)
     monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.joblib"))
-    monkeypatch.setenv("NODRIFT_MODEL_ROOT", str(root))
-    monkeypatch.setenv("NODRIFT_CLASSIFY", "1")
+    for name in ("NODRIFT_CLASSIFY", "NODRIFT_MODEL_ROOT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PERIOD_MODEL_ROOT", str(root))
+    monkeypatch.setenv("PERIOD_CLASSIFY", "1")
     args = ["--traffic-dir", str(traffic_dir), "--reference", str(reference)]
 
     report = drift.main(args + ["--output", str(tmp_path / "reports")])
@@ -212,9 +221,17 @@ def test_the_served_no_drift_bundle_decides_the_model_inputs(
     assert report["rounds"][0]["drifted"] == ["ORIGIN"]
     assert drift.bundle_features(tmp_path / "missing") is None
 
-    monkeypatch.setenv("NODRIFT_CLASSIFY", "0")
+    monkeypatch.setenv("PERIOD_CLASSIFY", "0")
     legacy = drift.main(args + ["--output", str(tmp_path / "legacy")])
     assert legacy["model_features"] is None
+
+    # A VM 2 .env from before the rename still selects the bundle.
+    monkeypatch.delenv("PERIOD_CLASSIFY")
+    monkeypatch.delenv("PERIOD_MODEL_ROOT")
+    monkeypatch.setenv("NODRIFT_MODEL_ROOT", str(root))
+    monkeypatch.setenv("NODRIFT_CLASSIFY", "1")
+    renamed = drift.main(args + ["--output", str(tmp_path / "renamed")])
+    assert renamed["model_features"] == ["ORIGIN", "prev_arr_delay"]
 
 
 def test_rounds_without_usable_inputs_are_skipped(traffic_dir):
@@ -270,6 +287,7 @@ def test_cli_writes_json_and_markdown(traffic_dir, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(drift, "DEFAULT_CONFIG_PATH", config)
     monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.joblib"))
+    monkeypatch.delenv("PERIOD_CLASSIFY", raising=False)
     monkeypatch.delenv("NODRIFT_CLASSIFY", raising=False)
     reference = tmp_path / "reference.json"
     reference.write_text(json.dumps(REFERENCE))

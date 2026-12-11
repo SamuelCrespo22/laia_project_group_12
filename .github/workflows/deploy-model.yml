@@ -1,12 +1,8 @@
 name: Deploy Model
 
 on:
-  workflow_run:
-    workflows: [Manual Training]
-    types: [completed]
   schedule:
     - cron: "40 * * * *"
-  workflow_dispatch:
 
 permissions: {}
 
@@ -18,7 +14,6 @@ jobs:
   deploy-model:
     name: deploy-model
     runs-on: [self-hosted, linux, vm2]
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     timeout-minutes: 30
 
     steps:

@@ -134,9 +134,9 @@ foreach ($month in '2023-07','2023-08','2023-09','2023-10','2023-11','2023-12') 
 Após merge no `main`, o job existente instala `compose.vm2.yml` e
 `deploy_model.sh` no diretório operacional da VM2 sob `.deploy.lock`.
 Se a validação da imagem falhar, repõe os ficheiros anteriores e a tag.
-O caminho do cron e o alias `champion` são os mesmos.
+A verificação de hora a hora (`deploy-model.yml`) e o alias `champion` mantêm-se.
 
-Para uma promoção futura no registo servido pelo cron, a versão do bundle
+Para uma promoção futura no registo servido na VM2, a versão do bundle
 deve ter a tag `bundle_sha256` e artefactos disponíveis no proxy MLflow.
 Antes de promover, definir `MODEL_SMOKE_REQUEST` no `.env` com o caminho
 para um JSON de `/classify` com exatamente um voo BTS publicado e único.

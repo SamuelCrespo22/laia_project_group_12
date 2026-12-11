@@ -776,6 +776,26 @@ Earlier smoke attempts failed and were fixed:
 Failed run `1c37751962af…` is left in the smoke experiment; it registered no
 model version.
 
+**Smoke after the merge with `main`, 11 December 2026.** Workflow run
+48834692715 at commit `044f520`, with the same inputs, passed every step in
+14 min 18 s, including the image build and push. The values below were read
+from GHCR, VM 1 and the MLflow REST API after the run.
+
+- **Training image in GHCR.** Tag
+  `vm1-044f5208c89267bbdbe2433aae6db824e35d5dad-48834692715`, digest
+  `sha256:8ddef9e9…4b5fe1`. Its OCI labels name the branch
+  `feature/5.2-dvc-continuous-training`, the commit and the repository.
+- **Removed from VM 1.** No training image and no training container is left;
+  `/` has 4.5 GB free. The DVC cache and remote hold 286 MB each.
+- **Lineage in MLflow.** Run `8c1710900c994cb6b5a76075c21118ca` and model
+  version 8 carry `git.commit`, `git.branch`, `docker.image`,
+  `docker.image_digest` (the GHCR digest), `docker.image_id`,
+  `docker.base_image`, `env.lock_sha256`, `data.version` and
+  `dvc.lock_sha256`. The `dvc/` artifacts hold `dvc.lock` and `rounds.dvc`.
+- **Promotion (dry-run)** on the same 60,581 held-out flights: candidate
+  0.5948, champion v4 0.6246, control v6 0.6232, `promotion_would_pass=False`.
+  The aliases after the run are `champion`=4, `staging`=6 and `smoke-test`=8.
+
 
 ## Experimental and operational pipelines
 

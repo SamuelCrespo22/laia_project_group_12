@@ -1,11 +1,8 @@
-
-# Data processing
 numpy==1.26.4
 pandas==2.3.3
 scipy==1.17.1
 pyarrow==25.0.1
 
-# Machine learning
 scikit-learn==1.6.1
 lightgbm==4.6.0
 joblib==1.6.0
@@ -13,15 +10,10 @@ xgboost-cpu==3.2.0
 tsfresh==0.21.2
 psutil>=6,<8
 tzdata==2026.5
+threadpoolctl>=3.1,<4
 
-# Experiment tracking and data versioning (continuous training runs dvc repro)
 mlflow>=3.18.0,<4.0.0
 dvc>=3.40,<4
 
-# Configuration and utilities
 pyyaml>=6.0.1
-python-dotenv>=1.0.0
-tqdm>=4.66.0
-filelock>=3,<4
-
-threadpoolctl>=3.1,<4
+filelock>=4.3,<5

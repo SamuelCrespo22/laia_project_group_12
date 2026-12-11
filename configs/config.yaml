@@ -1,24 +1,15 @@
-project:
-  name: "flight-delay-mlops"
-  version: "0.1.0"
-  description: "End-to-End MLOps Pipeline for Flight Delay Severity Prediction"
-
 target:
   name: "delay_severity"
   classes:
-    - "on_time"        # Arrival delay < 15 min
-    - "moderate_delay" # 15 <= Arrival delay < 60 min
-    - "severe_delay"   # Arrival delay >= 60 min
+    - "on_time"
+    - "moderate_delay"
+    - "severe_delay"
   thresholds:
     on_time_max: 15
     moderate_delay_max: 60
 
 data:
   raw_dir: "data/raw"
-  processed_dir: "data/processed"
-  training_years:
-    - 2022
-    - 2023
 
 temporal_split:
   date_column: "FL_DATE"
@@ -36,8 +27,6 @@ temporal_split:
     end: "2024-01-01"
 
   output_dir: "data/processed"
-
-
   report_class_distribution: true
   batch_size: 50000
   compression: "zstd"
@@ -50,14 +39,9 @@ ingestion:
   max_download_bytes: 1073741824
   min_free_disk_bytes: 536870912
 
-# Issue #3 (1.3): python -m src.data.make_dataset (raw -> filtered -> features).
-# Leakage patterns are not configured here: they come from the data contract
-# (src/data/contract.py, POST_DEPARTURE_PATTERNS).
 preprocessing:
   output_path: "data/processed/dataset.parquet"
   manifest_path: "data/processed/dataset_manifest.json"
-  # Only these columns reach the feature step. Each one must be a
-  # pre-departure column of the data contract (checked at load time).
   feature_allowlist:
     - "FL_DATE"
     - "MONTH"
@@ -79,7 +63,6 @@ training:
   output_dir: "models/runs"
   seed: 42
   threads: 1
-  # Validated controlled baseline. null opts into full train and needs more RAM.
   sample_size: 100000
   read_batch_size: 10000
   evaluation_batch_size: 10000
@@ -87,8 +70,6 @@ training:
   cv_splits: 3
   tracking:
     enabled: true
-  # Default mode runs only these five candidates. Optional Modular/search overlays
-  # are separate; they do not change this controlled baseline.
   experiments:
     - name: dummy_prior
       model: dummy
@@ -200,9 +181,7 @@ training:
     winner_config: configs/feature_selection.yaml
 
 mlflow:
-  # MLFLOW_TRACKING_URI overrides this value.
   tracking_uri: "http://localhost:5000"
-  # Base name; the training mode is appended (flight-delay/baseline).
   experiment_name: "flight-delay"
   registered_model_name: "flight-delay-severity"
 
@@ -222,24 +201,13 @@ mlflow:
       progressive: src/models/nodrift_progressive.py
     audit_root: data/interim/nodrift-mlflow/deployment-audit
 
-api:
-  host: "0.0.0.0"
-  port: 8000
-  endpoint: "/classify"
 
 serving:
-  # MODEL_PATH, MODEL_NAME and MODEL_VERSION override these at deployment.
   model_path: "models/model.joblib"
   model_name: "flight-delay-severity"
-  # Class of an instance that cannot be classified (e.g. a required field is
-  # null), so it never fails the batch. on_time is the majority class.
   fallback_class: "on_time"
-  # /classify and /labels traffic, one folder per mode. TRAFFIC_DIR overrides it.
   traffic_dir: "logs/traffic"
-  # Monitoring reports served as gauges on /metrics. REPORTS_DIR overrides it.
   reports_dir: "reports"
-  host: "0.0.0.0"
-  port: 8000
 
 continuous_training:
   # Labelled live rounds, the retraining data of Issue 5.2
@@ -281,28 +249,16 @@ continuous_training:
   dvc_host_dir: "/home/mlops/dvc"
 
 monitoring:
-  # Delayed-label evaluation (python -m src.monitoring.performance).
   performance:
-    # Same minimum as the training subgroup metrics.
     min_subgroup_support: 100
-    # A group is degraded when its Macro F1 is this far below the window's.
     degradation_margin: 0.10
-    # Subgroups are evaluated over the rounds predicted in the last N days.
     window_days: 7
-    # True class shares of the window, and of each airline and airport with
-    # enough flights, against training in the same months (drift reference).
-    # Calibrated in docs/data_decisions.md; a diagnostic, not an alert.
     label_shift:
       min_flights: 1000
       psi_limit: 0.25
 
-  # Input and prediction drift of live traffic against the training split
-  # (python -m src.monitoring.drift). Justified in docs/data_decisions.md.
   drift:
-    # Built by python -m src.monitoring.reference from the published train split.
     reference_path: "data/reference/drift_reference.json"
-    # Every feature the model can train on (feature_allowlist) except FL_DATE,
-    # which is always a new date. Small integer codes are categorical.
     numeric_features:
       - CRS_DEP_TIME
       - CRS_ARR_TIME
@@ -317,102 +273,49 @@ monitoring:
       - DISTANCE_GROUP
       - MONTH
       - DAY_OF_WEEK
-    # One day has a single month and weekday: these are compared with the
-    # whole train split and reported, but never count for a verdict.
     calendar_features:
       - MONTH
       - DAY_OF_WEEK
-    # Quantile bins of each numeric feature over the train split.
     numeric_bins: 10
-    # Categories below this training share are pooled into one "other" bucket.
     min_category_share: 0.005
-    # Population Stability Index: below warning is stable, above drift is drift.
     psi_warning: 0.10
     psi_drift: 0.25
-    # Share of values never seen in training above which a feature drifts.
     max_unseen_share: 0.05
-    # Day level: each complete flight day (FL_DATE) against the train flights
-    # of the same month and weekday. Days with fewer flights get no verdict:
-    # without drift, PSI is about (buckets - 1) / flights, ~0.025 for ORIGIN's
-    # ~50 buckets at 2000. Only the served model's input columns count for the
-    # verdicts; the others are context.
     min_flights: 2000
-    # Round level: a leaderboard round is one slice of departure times, so it is
-    # compared with the train flights of the same departure-time blocks
-    # (DEP_TIME_BLK). Departure and arrival times differ by construction:
-    # reported, but left out of the round verdicts.
     round:
       by_construction:
         - CRS_DEP_TIME
         - CRS_ARR_TIME
         - DEP_TIME_BLK
         - ARR_TIME_BLK
-      # Coarser pooling than the day level: a round has only ~1,000 flights.
       min_category_share: 0.02
       min_flights: 500
-      # Leaderboard batch size, used to cut calibration days into rounds.
       calibration_size: 1000
 
 eda:
   arrival_delay_thresholds_minutes:
     moderate: 15
     severe: 60
-  analysis_years: [2022, 2023]
-
   train_start: "2022-01-01"
   train_end_exclusive: "2023-01-01"
-
-  comparison_start: "2023-01-01"
-  comparison_end_exclusive: "2024-01-01"
-
-  thresholds:
-    moderate_delay_min: 15
-    severe_delay_min: 60
-
   categorical_features:
     - OP_UNIQUE_CARRIER
     - ORIGIN
     - DEST
-
   numeric_features:
     - DISTANCE
     - CRS_ELAPSED_TIME
     - CRS_DEP_TIME
-
-  reference_features:
-    - FL_DATE
-    - MONTH
-    - DAY_OF_WEEK
-    - OP_UNIQUE_CARRIER
-    - ORIGIN
-    - DEST
-    - CRS_DEP_TIME
-    - CRS_ARR_TIME
-    - CRS_ELAPSED_TIME
-    - DISTANCE
-    - DISTANCE_GROUP
-
   rarity:
     min_count: 100
     min_share: 0.001
-
   reference_output: data/reference/train_feature_statistics.json
-  plots_top_n: 12
-
-  distance_bin_edges: [0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000]
-  elapsed_bin_edges: [0, 60, 120, 180, 240, 360, 480, 720, 1440]
 
 # Compatibility with already published model artifacts and VM configuration.
 compatibility:
   script_modules:
     scripts.audit_nodrift_temporal:
       module: scripts.audit_feature_availability
-      symbols: {}
-    scripts.benchmark_nodrift_day_cache:
-      module: scripts.benchmark_prediction_cache
-      symbols: {}
-    scripts.check_nodrift_compose:
-      module: scripts.check_serving_compose
       symbols: {}
     scripts.evaluate_nodrift_months:
       module: scripts.evaluate_model_months

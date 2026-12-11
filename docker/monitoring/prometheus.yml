@@ -1,8 +1,14 @@
-# Prometheus scrapes the API over the Compose network, so the API port needs
-# no extra firewall rule. Rules for alerts (Issue 4.4) will be loaded from here.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+
+rule_files:
+  - alert_rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
   - job_name: flight-delay-api

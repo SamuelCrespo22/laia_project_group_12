@@ -37,7 +37,7 @@ jobs:
     env:
       TRAFFIC_HOST_DIR: /opt/flight-delay/traffic
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Export the labelled live rounds with the deployed serving image
         run: |
           set -euo pipefail
@@ -53,7 +53,7 @@ jobs:
             --output /out/labelled_rounds.parquet \
             --manifest /out/labelled_rounds.manifest.json
           tee -a "$GITHUB_STEP_SUMMARY" < "$out/labelled_rounds.manifest.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: labelled-rounds-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/rounds-${{ github.run_id }}-${{ github.run_attempt }}/
@@ -82,7 +82,7 @@ jobs:
       REGISTERED_MODEL: flight-delay-severity
       CONTAINER: training-${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - name: Verify LFS objects
@@ -174,7 +174,7 @@ jobs:
           echo "REPORT=$WORK/models/candidate/report.json" >> "$GITHUB_ENV"
       - name: Download the labelled rounds
         if: inputs.pipeline == 'continuous'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: labelled-rounds-${{ github.run_id }}-${{ github.run_attempt }}
           path: data/rounds
@@ -250,7 +250,7 @@ jobs:
           test "$after" = "$CHAMPION_BEFORE"
       - name: Publish resource and evaluation report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.pipeline }}-training-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

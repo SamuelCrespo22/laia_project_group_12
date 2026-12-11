@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 from prometheus_client import REGISTRY
 
@@ -9,119 +10,75 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DOCKER_DIR = PROJECT_ROOT / "docker"
 
 
+def load_yaml(path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
 def load_compose():
-    compose_path = DOCKER_DIR / "docker-compose.yml"
-
-    with compose_path.open(
-        "r",
-        encoding="utf-8",
-    ) as file:
-        return yaml.safe_load(file)
+    return load_yaml(DOCKER_DIR / "docker-compose.yml")
 
 
-def test_serving_dockerfile_exists():
-    dockerfile = DOCKER_DIR / "Dockerfile"
+def test_serving_dockerfile_installs_the_lock_and_runs_unprivileged():
+    content = (DOCKER_DIR / "Dockerfile").read_text(encoding="utf-8")
+    for token in (
+        "--require-hashes",
+        "requirements-serving.lock",
+        "USER appuser",
+        "HEALTHCHECK",
+        "src.api.app:app",
+    ):
+        assert token in content
 
-    assert dockerfile.is_file()
 
-    content = dockerfile.read_text(encoding="utf-8")
-
-    assert "requirements-serving.txt" in content
-    assert "USER appuser" in content
-    assert "HEALTHCHECK" in content
-    assert "src.api.app:app" in content
-
-
-def test_training_dockerfile_exists():
-    dockerfile = DOCKER_DIR / "Dockerfile.train"
-
-    assert dockerfile.is_file()
-
-    content = dockerfile.read_text(encoding="utf-8")
-
-    assert "requirements-training.txt" in content
-    assert "USER trainer" in content
-    assert "src.models.train" in content
+def test_training_dockerfile_installs_the_lock_and_runs_unprivileged():
+    content = (DOCKER_DIR / "Dockerfile.train").read_text(encoding="utf-8")
+    for token in (
+        "--require-hashes",
+        "requirements-training.lock",
+        "USER trainer",
+        "src.models.train",
+    ):
+        assert token in content
 
 
 def test_requirements_are_separated():
-    serving = (DOCKER_DIR / "requirements-serving.txt").read_text(encoding="utf-8")
-
-    training = (DOCKER_DIR / "requirements-training.txt").read_text(encoding="utf-8")
-
-    assert "fastapi" in serving.lower()
-    assert "uvicorn" in serving.lower()
-
-    assert "mlflow" in training.lower()
-    assert "scikit-learn" in training.lower()
-
-    assert "jupyterlab" not in serving.lower()
-    assert "pytest" not in serving.lower()
+    serving = (DOCKER_DIR / "requirements-serving.txt").read_text().lower()
+    training = (DOCKER_DIR / "requirements-training.txt").read_text().lower()
+    assert "fastapi" in serving and "uvicorn" in serving
+    assert "jupyterlab" not in serving and "pytest" not in serving
+    assert "mlflow" in training and "scikit-learn" in training
 
 
 def test_compose_services():
-    compose = load_compose()
-
-    services = compose["services"]
-
-    assert "api" in services
-    assert "mlflow" in services
-    assert "training" in services
-
+    services = load_compose()["services"]
+    assert {"api", "mlflow", "training"} <= set(services)
     assert "training" in services["training"]["profiles"]
 
 
 def test_mlflow_storage_is_persistent():
     compose = load_compose()
-
     mlflow = compose["services"]["mlflow"]
-
     assert "mlflow-data:/mlflow" in mlflow["volumes"]
     assert "mlflow-data" in compose["volumes"]
-
     command = " ".join(mlflow["command"])
-
     assert "--serve-artifacts" in command
     assert "--artifacts-destination" in command
     assert "sqlite:////mlflow/mlflow.db" in command
 
 
-def test_training_uses_mlflow_network():
-    compose = load_compose()
-
-    training = compose["services"]["training"]
-
+def test_training_uses_mlflow_network_and_reads_data_read_only():
+    training = load_compose()["services"]["training"]
     assert training["environment"]["MLFLOW_TRACKING_URI"] == "http://mlflow:5000"
-
     assert training["depends_on"]["mlflow"]["condition"] == "service_started"
-
-
-def test_training_data_is_read_only():
-    compose = load_compose()
-
-    training = compose["services"]["training"]
-
     assert "../data:/app/data:ro" in training["volumes"]
 
 
 def test_third_party_images_are_versioned():
-    compose = load_compose()
-
-    for service in compose["services"].values():
-        image = service.get("image")
-
-        if not image:
-            continue
-
-        assert not image.endswith(":latest")
+    for service in load_compose()["services"].values():
+        assert not service.get("image", "").endswith(":latest")
 
 
 MONITORING_DIR = DOCKER_DIR / "monitoring"
-
-
-def load_yaml(path):
-    with path.open("r", encoding="utf-8") as file:
-        return yaml.safe_load(file)
 
 
 def monitored_composes():
@@ -188,7 +145,7 @@ def test_grafana_dashboard_uses_the_provisioned_data_source():
     )
 
 
-def test_dashboard_queries_only_metrics_the_api_exposes():
+def test_dashboard_and_alerts_query_only_metrics_the_api_exposes():
     from fastapi.testclient import TestClient
 
     from src.api.app import app
@@ -200,11 +157,81 @@ def test_dashboard_queries_only_metrics_the_api_exposes():
     exposed = {
         family.name + suffix for family in REGISTRY.collect() for suffix in suffixes
     }
+    for path in (
+        MONITORING_DIR / "grafana/dashboards/flight-delay-api.json",
+        MONITORING_DIR / "alert_rules.yml",
+    ):
+        queried = set(
+            re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", path.read_text())
+        )
+        assert queried <= exposed, (path.name, queried - exposed)
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/stat").exists(), reason="process metrics need Linux /proc"
+)
+def test_dashboard_process_metrics_come_from_the_api_registry():
+    from src.api.app import app  # noqa: F401
+
+    exposed = {family.name for family in REGISTRY.collect()}
     dashboard = (
         MONITORING_DIR / "grafana/dashboards/flight-delay-api.json"
     ).read_text()
-    queried = set(re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", dashboard))
-    assert queried <= exposed, queried - exposed
+    queried = set(re.findall(r"\b(process_[a-z_]+?)(?:_total)?\b", dashboard))
+    assert queried == {
+        "process_cpu_seconds",
+        "process_resident_memory_bytes",
+        "process_start_time_seconds",
+    }
+    assert queried <= exposed
+
+
+def test_prometheus_loads_the_alert_rules_and_sends_to_alertmanager():
+    config = load_yaml(MONITORING_DIR / "prometheus.yml")
+    assert config["rule_files"] == ["alert_rules.yml"]
+    assert (MONITORING_DIR / "alert_rules.yml").exists()
+    targets = config["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"]
+    assert targets == ["alertmanager:9093"]
+    for compose in monitored_composes():
+        volumes = compose["services"]["prometheus"]["volumes"]
+        assert "./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" in (
+            volumes
+        )
+
+
+def test_vm2_alertmanager_reads_the_discord_webhook_from_an_ignored_secret():
+    services = load_yaml(DOCKER_DIR / "compose.vm2.yml")["services"]
+    alertmanager = services["alertmanager"]
+    assert alertmanager["image"] == "prom/alertmanager:v0.28.1"
+    assert "./monitoring/secrets:/etc/alertmanager/secrets:ro" in (
+        alertmanager["volumes"]
+    )
+    # Prometheus keeps evaluating rules if Alertmanager cannot start.
+    assert "alertmanager" not in services["prometheus"].get("depends_on", [])
+
+    config = load_yaml(MONITORING_DIR / "alertmanager.yml")
+    receivers = {receiver["name"]: receiver for receiver in config["receivers"]}
+    (discord,) = receivers[config["route"]["receiver"]]["discord_configs"]
+    assert "webhook_url" not in discord
+    assert discord["webhook_url_file"].startswith("/etc/alertmanager/secrets/")
+    gitignore = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "/docker/monitoring/secrets/" in gitignore.splitlines()
+
+
+def test_info_alerts_stay_on_the_dashboard():
+    config = load_yaml(MONITORING_DIR / "alertmanager.yml")
+    receivers = {receiver["name"]: receiver for receiver in config["receivers"]}
+    (info,) = config["route"]["routes"]
+    assert info["matchers"] == ['severity="info"']
+    assert set(receivers[info["receiver"]]) == {"name"}
+
+    rules = load_yaml(MONITORING_DIR / "alert_rules.yml")
+    severities = {
+        rule["labels"]["severity"]
+        for group in rules["groups"]
+        for rule in group["rules"]
+    }
+    assert severities == {"critical", "warning", "info"}
 
 
 def test_prometheus_keeps_history_for_the_whole_evaluation():

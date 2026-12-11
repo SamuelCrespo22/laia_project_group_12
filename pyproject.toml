@@ -1,8 +1,16 @@
 [tool.black]
 line-length = 88
-target-version = ["py311"]
+target-version = ["py312"]
+extend-exclude = "^/nodrift_training/"
 
 [tool.isort]
 profile = "black"
 line_length = 88
-known_first_party = ["workflows"]
+known_first_party = ["src", "scripts", "tests"]
+extend_skip = ["nodrift_training"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+# Third-party packages without type stubs (lightgbm, mlflow, ...)
+ignore_missing_imports = true

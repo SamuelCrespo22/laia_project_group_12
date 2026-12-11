@@ -1,0 +1,16 @@
+route:
+  receiver: discord
+  group_by: [alertname, mode]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="info"']
+      receiver: dashboard-only
+
+receivers:
+  - name: discord
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager/secrets/discord_webhook
+        send_resolved: true
+  - name: dashboard-only

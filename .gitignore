@@ -40,6 +40,7 @@ venv.bak/
 # Environments variables
 .env
 .env.local
+/docker/monitoring/secrets/
 
 # MLflow
 mlruns/

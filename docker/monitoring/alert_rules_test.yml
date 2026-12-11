@@ -1,0 +1,266 @@
+rule_files:
+  - alert_rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: The API goes down and comes back
+    interval: 1m
+    input_series:
+      - series: 'up{job="flight-delay-api", instance="api:8000"}'
+        values: '1 0 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FlightDelayAPIDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: FlightDelayAPIDown
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              severity: critical
+            exp_annotations:
+              summary: Flight delay API is down
+              description: Prometheus has not reached the API for 2 minutes, so leaderboard rounds fail.
+      - eval_time: 6m
+        alertname: FlightDelayAPIDown
+        exp_alerts: []
+
+  - name: The first and a later server error alert at two requests an hour
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="flight-delay-api", instance="api:8000", handler="/classify", method="POST", status="2xx"}'
+        values: '0+1x150'
+      - series: 'http_requests_total{job="flight-delay-api", instance="api:8000", handler="/classify", method="POST", status="5xx"}'
+        values: '_x40 1x79 2x31'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FlightDelayServerErrors
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: FlightDelayServerErrors
+        exp_alerts:
+          - exp_labels:
+              handler: /classify
+              severity: critical
+            exp_annotations:
+              summary: /classify returned a server error
+              description: /classify answered with a 5xx status in the last hour; a failed /classify costs a leaderboard round.
+      - eval_time: 110m
+        alertname: FlightDelayServerErrors
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: FlightDelayServerErrors
+        exp_alerts:
+          - exp_labels:
+              handler: /classify
+              severity: critical
+            exp_annotations:
+              summary: /classify returned a server error
+              description: /classify answered with a 5xx status in the last hour; a failed /classify costs a leaderboard round.
+
+  - name: Slow live batches alert, slow sandbox batches do not
+    interval: 30m
+    input_series:
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="live", le="1"}'
+        values: '0 1 2 2 2'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="live", le="10"}'
+        values: '0 1 2 2 2'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="live", le="20"}'
+        values: '0 1 2 2 2'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="live", le="30"}'
+        values: '0 1 2 3 4'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="live", le="+Inf"}'
+        values: '0 1 2 3 4'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="sandbox", le="20"}'
+        values: '0 0 0 0 0'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="sandbox", le="30"}'
+        values: '0 1 2 3 4'
+      - series: 'flight_delay_inference_seconds_bucket{job="flight-delay-api", instance="api:8000", mode="sandbox", le="+Inf"}'
+        values: '0 1 2 3 4'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: FlightDelaySlowInference
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: FlightDelaySlowInference
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Live inference is slow
+              description: The p95 time to classify a live batch over the last hour is 29.5s, against the 30 s limit of the leaderboard.
+
+  - name: Fallback rate is judged per mode and needs 100 flights
+    interval: 30m
+    input_series:
+      - series: 'flight_delay_predictions_total{job="flight-delay-api", instance="api:8000", mode="live", label="on_time"}'
+        values: '0 1000 2000 3000 4000'
+      - series: 'flight_delay_fallback_predictions_total{job="flight-delay-api", instance="api:8000", mode="live"}'
+        values: '0 0 0 300 600'
+      - series: 'flight_delay_predictions_total{job="flight-delay-api", instance="api:8000", mode="sandbox", label="on_time"}'
+        values: '0 10 20 30 40'
+      - series: 'flight_delay_fallback_predictions_total{job="flight-delay-api", instance="api:8000", mode="sandbox"}'
+        values: '0 5 10 15 20'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: FlightDelayHighFallbackRate
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: FlightDelayHighFallbackRate
+        exp_alerts:
+          - exp_labels:
+              mode: live
+              severity: warning
+            exp_annotations:
+              summary: Many fallback answers (live)
+              description: 30% of the live flights in the last hour got the fallback class instead of a model prediction.
+
+  - name: Drift alerts only on a fresh report with enough flights
+    interval: 1m
+    input_series:
+      - series: 'flight_delay_drifted_features{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '2x30'
+      - series: 'flight_delay_drift_flights{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '18000x30'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="drift", mode="live"}'
+        values: '0+60x30'
+      - series: 'flight_delay_drifted_features{job="flight-delay-api", instance="api:8000", mode="sandbox", window="last_day"}'
+        values: '3x30'
+      - series: 'flight_delay_drift_flights{job="flight-delay-api", instance="api:8000", mode="sandbox", window="last_day"}'
+        values: '900x30'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="drift", mode="sandbox"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: FlightDelayInputDrift
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: FlightDelayInputDrift
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+            exp_annotations:
+              summary: Input drift on the last flight day (live)
+              description: 2 input features of the served model passed PSI 0.25 on the last complete flight day.
+
+  - name: A stale report silences its alerts and raises its own
+    interval: 1m
+    input_series:
+      - series: 'flight_delay_drifted_features{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '2x200'
+      - series: 'flight_delay_drift_flights{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '18000x200'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="drift", mode="live"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: FlightDelayInputDrift
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: FlightDelayReportStale
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: FlightDelayReportStale
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              report: drift
+              mode: live
+              severity: warning
+            exp_annotations:
+              summary: The drift report is stale (live)
+              description: The hourly drift job has not written a report for more than 2 hours, so its alerts are silent.
+
+  - name: Macro F1 drop needs 100 labelled flights
+    interval: 1m
+    input_series:
+      - series: 'flight_delay_macro_f1{job="flight-delay-api", instance="api:8000", mode="live", window="overall"}'
+        values: '0.38x30'
+      - series: 'flight_delay_macro_f1{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '0.25x30'
+      - series: 'flight_delay_labelled_flights{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '500x30'
+      - series: 'flight_delay_macro_f1{job="flight-delay-api", instance="api:8000", mode="sandbox", window="overall"}'
+        values: '0.38x30'
+      - series: 'flight_delay_macro_f1{job="flight-delay-api", instance="api:8000", mode="sandbox", window="last_day"}'
+        values: '0.1x30'
+      - series: 'flight_delay_labelled_flights{job="flight-delay-api", instance="api:8000", mode="sandbox", window="last_day"}'
+        values: '50x30'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="performance", mode="live"}'
+        values: '0+60x30'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="performance", mode="sandbox"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FlightDelayMacroF1Drop
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+            exp_annotations:
+              summary: Macro F1 dropped on the last day (live)
+              description: Macro F1 of the last labelled day is 0.250, more than 0.10 below the overall score.
+
+  - name: Degraded airlines and origin airports are reported as info
+    interval: 1m
+    input_series:
+      - series: 'flight_delay_degraded_subgroups{job="flight-delay-api", instance="api:8000", mode="live", column="OP_UNIQUE_CARRIER"}'
+        values: '0x30'
+      - series: 'flight_delay_degraded_subgroups{job="flight-delay-api", instance="api:8000", mode="live", column="ORIGIN"}'
+        values: '4x30'
+      - series: 'flight_delay_degraded_subgroups{job="flight-delay-api", instance="api:8000", mode="live", column="DEST"}'
+        values: '6x30'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="performance", mode="live"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: FlightDelayDegradedSubgroup
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              column: ORIGIN
+              severity: info
+            exp_annotations:
+              summary: Degraded ORIGIN groups (live)
+              description: 4 groups of ORIGIN have a 7-day Macro F1 more than 0.10 below the overall score; the performance report names them.
+
+  - name: Missing live reports alert after 2 hours
+    interval: 1m
+    input_series:
+      - series: 'up{job="flight-delay-api", instance="api:8000"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: FlightDelayReportMissing
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: FlightDelayReportMissing
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              report: drift
+              mode: live
+              severity: warning
+            exp_annotations:
+              summary: No live drift report
+              description: The API has exposed no live drift report for 2 hours.
+          - exp_labels:
+              job: flight-delay-api
+              report: performance
+              mode: live
+              severity: warning
+            exp_annotations:
+              summary: No live performance report
+              description: The API has exposed no live performance report for 2 hours.

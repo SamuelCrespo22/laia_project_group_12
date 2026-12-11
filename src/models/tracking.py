@@ -25,6 +25,7 @@ import pandas as pd
 import requests
 from mlflow.exceptions import MlflowException
 from mlflow.models import ModelSignature
+from mlflow.pyfunc.model import PythonModel
 from mlflow.tracking import MlflowClient
 from mlflow.types.schema import ColSpec, Schema
 
@@ -345,7 +346,7 @@ def log_training(tracking, config, output, report, snapshot, columns):
     return {"experiment": name, "run_id": parent.info.run_id, **registry}
 
 
-class FrozenFeatureModel(mlflow.pyfunc.PythonModel):
+class FrozenFeatureModel(PythonModel):
     """Score only the model's already-computed, named feature matrix."""
 
     def load_context(self, context):

@@ -52,10 +52,6 @@ python -m scripts.evaluate_model_months \
   --bundle data/interim/nodrift-mlflow/registry-packages/tr_v_t \
   --output data/interim/nodrift-mlflow/monthly-evaluation \
   2023-07 2023-08 2023-09 2023-10 2023-11 2023-12
-
-python -m scripts.benchmark_prediction_cache \
-  --bundle data/interim/nodrift-mlflow/registry-packages/tr_v_t \
-  --day 2023-07-31 --output data/interim/nodrift-mlflow/cache-benchmark.json
 ```
 
 O avaliador mensal escreve probabilidades de todos os alvos por dia de
@@ -64,19 +60,3 @@ de previsão do mês lê e junta os rótulos. A avaliação usa apenas voos
 elegíveis, com o mesmo filtro de resultados disponível em T. Os ficheiros
 evaluation.json guardam as duas distribuições de classes, as métricas e
 a matriz de confusão. O argumento --evaluate-only repete só a junção.
-
-## Reutilização diária
-
-O ensaio em memória mede a criação da matriz diária e compara pedidos
-diretos com a consulta da mesma matriz já materializada. O cache
-experimental reutiliza apenas o cálculo e volta a executar o scorer.
-Numa integração, a chave precisa do dia de serviço, hashes das partições
-relevantes, versão do pacote e política, versão do código de features e
-referência dos fusos. A revisão do mês anterior invalida também as
-entradas do mês seguinte que usam essas partições.
-
-O componente de ingestão confirmado no repositório é a operação mensal
-de scripts/ingest_bts.py. O planeador pode pedir os pares ano/mês em
-falta a esse mesmo componente, com validação e publicação atómica do
-Parquet e coordenação da atualização do manifesto. A localização de uma
-interface adicional nas VMs requer verificação a partir da rede DEI.

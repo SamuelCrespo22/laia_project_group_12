@@ -1,39 +1,34 @@
-
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include
+# LightGBM needs the OpenMP runtime, which python:3.12-slim does not include.
+# The upgrade applies Debian security fixes newer than the base image.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install training dependencies
-COPY docker/requirements-training.txt /app/requirements-training.txt
+COPY docker/requirements-training.lock /app/requirements-training.lock
 
-RUN pip install --no-cache-dir \
-    -r /app/requirements-training.txt
+RUN pip install --no-cache-dir --require-hashes \
+    -r /app/requirements-training.lock
 
-# Copy project source code and configuration
 COPY src/ /app/src/
 COPY scripts/ /app/scripts/
 COPY configs/ /app/configs/
 COPY data/reference/airports.dat /app/data/reference/airports.dat
 
-# Create directories for data, models and reports
 RUN mkdir -p /app/data /app/models /app/reports
 
-# Create a non-root user
 RUN useradd --create-home --uid 10001 trainer \
     && chown -R trainer:trainer /app
 
 USER trainer
 
-# MLflow tracking server address is provided at runtime
 ENV MLFLOW_TRACKING_URI=http://mlflow:5000
 
-# Training entrypoint
 CMD ["python", "-m", "src.models.train", "--config", "configs/config.yaml", "--mode", "fixed"]

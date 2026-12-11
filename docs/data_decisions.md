@@ -49,8 +49,9 @@ list) returns 400.
 
 `TAIL_NUM` is accepted as a pre-departure field: the leaderboard sends the
 assigned aircraft with each flight, so it is known when the prediction is made.
-Aircraft swaps can still happen up to departure. The baseline model does not
-use it (it is not in `feature_allowlist`).
+Aircraft swaps can still happen up to departure. The training pipeline does
+not use it (it is not in `feature_allowlist`); the No-Drift champion uses it to
+follow each aircraft's previous flights (see [training](training.md)).
 `CANCELLED` and `DIVERTED` are outcomes, used only for filtering.
 
 ## Preprocessing (#3)
@@ -70,7 +71,9 @@ is handled at training time, not by resampling.
 
 An allowlist decides which columns reach the features, so a new raw column cannot
 leak by default. Configuration loading fails if a listed column is not
-pre-departure in the contract.
+pre-departure in the contract. The allowlist covers the project's training
+pipeline; the No-Drift champion adds features from earlier flights, described
+under Encoders and in [training](training.md).
 
 | Kept column | Reason |
 | :--- | :--- |
@@ -93,7 +96,9 @@ calendar and distance values match the BTS values.
 ## EDA findings (#2)
 
 - **Target:** 79.18% `on_time`, 13.89% `moderate_delay`, 6.93% `severe_delay`. The
-  thresholds come from the essay.
+  thresholds come from the essay. The notebook reads its own copy
+  (`eda.arrival_delay_thresholds_minutes`); `tests/test_config.py` keeps it
+  equal to `target.thresholds`.
 - **Missing values:** `ARR_DELAY` is absent for all cancelled and diverted flights
   and for only two others, which supports excluding rather than imputing.
 - **Time:** delay rates vary by hour, weekday and month, so calendar and time
@@ -148,7 +153,14 @@ it is fitted on the training split only and saved with the classifier in
 | Unseen category | All zeros, no error |
 | Null category | The `__MISSING__` column |
 
-Target encoding is not used because it needs cross-fitting to avoid leakage.
+The training pipeline uses no target encoding, because it needs cross-fitting
+to avoid leakage. The No-Drift champion has two target-derived features,
+`route_delay_rate` and `airline_delay_rate`: the share of delayed flights per
+route and per airline, built from each fold's training flights only,
+accumulated by the day each outcome was released and looked up strictly before
+the prediction day (`FoldDelayRates` in `src/features/flightsense.py`). A
+flight never sees its own label or a later one; this time ordering replaces
+cross-fitting. The tables are frozen in the bundle at the refit cutoff.
 `FL_DATE` is excluded from the features because evaluation uses future years.
 
 A standalone module for Issue #4 (`src/features/encoders.py`) grouped rare
@@ -190,8 +202,8 @@ traffic with it (`monitoring.drift` in the config).
 - **Limits:** PSI 0.10 is a warning and 0.25 is drift, the usual convention,
   checked against the data: the reference script compares every day of the
   validation and test splits (the six months after training) with train,
-  whole and cut into 1,000-flight rounds in departure order. Median / 95th
-  percentile / maximum:
+  whole and cut into 1,000-flight rounds in departure order
+  (`round.calibration_size`). Median / 95th percentile / maximum:
 
   | Feature | Day, Jul–Dec 2023 (184) | Round, Jul–Dec 2023 (3,377) |
   | :--- | :--- | :--- |
@@ -202,15 +214,17 @@ traffic with it (`monitoring.drift` in the config).
   A day crossed 0.25 once in 184 (departure blocks, 0.252, a holiday
   schedule). A round crossed it in 0.1% (validation) and 0.65% (test) of
   rounds, under one false alarm every three days at 48 rounds a day, and never
-  on the same feature in three consecutive rounds: the alert rules (#47)
-  should require that persistence. The carrier mix sits at warning level
+  on the same feature in three consecutive rounds, so round-level drift is
+  shown on the dashboard and only the day level raises an alert (see
+  Alerting). The carrier mix sits at warning level
   throughout: a real change in airline shares after June 2023 (for these
   months the same-calendar reference is only 2022, hence higher than against
   the whole split), which retraining on newer data would absorb.
 - **Unseen values:** more than 5% unseen values in a categorical feature is
   drift on its own, since the model maps them to an unknown category.
-- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`.
-  Days below 2,000 flights and rounds below 500 get no verdict.
+- **Sample size:** without any drift, PSI is about `(buckets - 1) / flights`,
+  ~0.025 for the ~50 buckets of `ORIGIN` at 2,000 flights. Days below 2,000
+  flights and rounds below 500 get no verdict.
 - **Predictions:** the share of each predicted class per day is reported,
   without a verdict: the true class mix moves from day to day with the
   weather (table above), and a class-weighted model does not predict the
@@ -261,6 +275,33 @@ reference), by PSI.
   96% vs 82% on time, 0.23) is the most shifted airline and was already more
   punctual in the second half of 2023 (88% vs 83%): a lasting change.
 
+## Alerting (#47)
+
+Prometheus evaluates `docker/monitoring/alert_rules.yml` and sends firing and
+resolved alerts to Alertmanager, which posts `critical` and `warning` alerts to
+the team's Discord channel. `info` alerts are only shown in Prometheus
+(`/alerts`) and Grafana. `promtool test rules` checks every rule in CI
+(`alert_rules_test.yml`).
+
+The leaderboard sends about two live requests an hour, so rate-based rules use
+one-hour windows and need no minimum number of requests. The limits below were
+checked against VM 2's Prometheus history from 4 to 11 December 2026.
+
+| Alert | Fires when | Severity | Why this limit |
+| :--- | :--- | :--- | :--- |
+| `FlightDelayAPIDown` | Prometheus cannot scrape the API for 2 minutes | critical | Every round sent while the API is down is lost |
+| `FlightDelayServerErrors` | `/classify` or `/labels` returned a 5xx in the last hour, the first one included | critical | No 5xx in the last day; a failed `/classify` costs a round |
+| `FlightDelaySlowInference` | p95 of live batch inference above 10 s over one hour | warning | A third of the leaderboard's 30 s limit. Live p95 is under 1 s, but reached 19–30 s in 7 of 139 hours |
+| `FlightDelayHighFallbackRate` | More than 10% of a mode's flights got the fallback class in one hour, with at least 100 flights | warning | Live is at 0.03%. Judged per mode, because sandbox rounds test malformed input on purpose |
+| `FlightDelayInputDrift` | An input feature of the served model passed PSI 0.25 on the last complete day, with at least 2,000 flights | warning | The day level crossed 0.25 once in 184 calibration days; round-level drift (0.1–0.65% of rounds) stays on the dashboard |
+| `FlightDelayMacroF1Drop` | Macro F1 of the last labelled day is more than 0.10 below the overall score, with at least 100 labelled flights | warning | Live daily Macro F1 ranged from 0.26 to 0.39 in the first week of February |
+| `FlightDelayDegradedSubgroup` | At least one airline or origin airport is degraded (see Label shift) | info | 4–7 airports are flagged in every hour of the week, so a notification would always be on |
+| `FlightDelayReportStale` | A drift or performance report is more than 2 hours old | warning | The jobs run hourly; one late run is tolerated |
+| `FlightDelayReportMissing` | No live drift or performance report for 2 hours | warning | Without reports, the model alerts above are silent |
+
+Drift, Macro F1 and subgroup alerts require a report less than 2 hours old,
+so a stopped job raises only the stale-report alert.
+
 ## Known gaps
 
 - `data/reference/train_feature_statistics.json` (EDA) covers 2022 only
@@ -268,7 +309,7 @@ reference), by PSI.
   the whole train split.
 - The notebook's export cell writes a different format and includes cancelled
   flights, so re-running it would replace the current reference file.
-- The reference file covers fewer columns than `eda.reference_features`.
+- The reference file covers fewer columns than `preprocessing.feature_allowlist`.
 - The `0.0001` threshold has not been compared with `0.001` on model performance.
 
 ## Training

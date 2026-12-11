@@ -1,7 +1,8 @@
-name: CI/CD
+name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -14,31 +15,37 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
 
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+      - name: Check that the lock files match the requirements
+        run: |
+          bash scripts/lock_requirements.sh
+          git diff --exit-code -- requirements.lock docker/requirements-serving.lock \
+            docker/requirements-training.lock
 
-      # Validate GitHub Actions workflow syntax and expressions.
-      - name: Validate CD workflow with actionlint
+      - name: Validate workflows with actionlint
         run: |
           docker run --rm \
             -v "$PWD:/repo:ro" \
             -w /repo \
-            rhysd/actionlint:latest \
-            -config-file .github/actionlint.yaml \
-            .github/workflows/ci_cd.yml \
-            .github/workflows/training.yml
+            rhysd/actionlint:1.7.12 \
+            -config-file .github/actionlint.yaml
+
+      - name: Check shell script syntax
+        run: |
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
 
       - name: Run flake8
         run: |
@@ -52,12 +59,30 @@ jobs:
         run: |
           isort --check-only .
 
+      - name: Check types with mypy
+        run: |
+          mypy
+
+      - name: Audit Python dependencies
+        run: |
+          pip-audit --strict --progress-spinner off \
+            --ignore-vuln PYSEC-2026-2447 \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
+
       - name: Run tests with coverage
         run: |
-          pytest --cov=. --cov-report=term-missing --cov-report=xml
+          pytest --cov=src --cov-report=term-missing --cov-report=xml \
+            --cov-fail-under=80
+
+      - name: Add coverage to the job summary
+        run: |
+          coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage.xml
@@ -70,7 +95,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate Docker Compose
         run: |
@@ -84,6 +109,18 @@ jobs:
             -v "$PWD/docker/monitoring:/etc/monitoring:ro" \
             prom/prometheus:v3.1.0 check config /etc/monitoring/prometheus.yml
 
+      - name: Test alert rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/docker/monitoring:/etc/monitoring:ro" -w /etc/monitoring \
+            prom/prometheus:v3.1.0 test rules alert_rules_test.yml
+
+      - name: Validate Alertmanager configuration
+        run: |
+          docker run --rm --entrypoint amtool \
+            -v "$PWD/docker/monitoring:/etc/monitoring:ro" \
+            prom/alertmanager:v0.28.1 check-config /etc/monitoring/alertmanager.yml
+
       - name: Build Serving image
         run: |
           docker build \
@@ -95,6 +132,24 @@ jobs:
           docker build \
             -f docker/Dockerfile.train \
             -t flight-delay-training:dev .
+
+      - name: Scan Serving image with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache \
+            aquasec/trivy:0.77.0 image --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            flight-delay-serving:dev
+
+      - name: Scan Training image with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v trivy-cache:/root/.cache \
+            aquasec/trivy:0.77.0 image --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 \
+            flight-delay-training:dev
 
       - name: Verify non-root users
         run: |
@@ -208,11 +263,14 @@ jobs:
 
       - name: Record Docker image sizes
         run: |
-          docker image inspect flight-delay-serving:dev \
-            --format='Serving image: {{.Size}} bytes'
-
-          docker image inspect flight-delay-training:dev \
-            --format='Training image: {{.Size}} bytes'
+          {
+            echo "| Image | Compressed size (MB) |"
+            echo "| --- | ---: |"
+            for image in serving training; do
+              size=$(docker image inspect "flight-delay-${image}:dev" --format='{{.Size}}')
+              echo "| ${image} | $((size / 1000000)) |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Show container logs on failure
         if: failure()
@@ -224,88 +282,3 @@ jobs:
         if: always()
         run: |
           docker compose -f docker/docker-compose.yml down
-
-  publish-image:
-    name: publish-image
-    needs: docker-integration
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set lowercase image name
-        run: |
-          echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}-serving" >> "$GITHUB_ENV"
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and push serving image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:${{ github.sha }}
-
-  deploy-vm2:
-    name: deploy-vm2
-    needs: publish-image
-    runs-on: [self-hosted, linux, vm2]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
-    permissions:
-      contents: read
-
-    concurrency:
-      group: flight-delay-vm2-deployment
-      cancel-in-progress: false
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Validate deployment scripts
-        run: |
-          bash -n scripts/deploy_vm2.sh
-          bash -n scripts/deploy_model.sh
-
-      # First check: skip deployment if the commit is no longer
-      # the latest commit on main.
-      - name: Check that this commit is still the head of main
-        id: head
-        run: |
-          git fetch --quiet origin main
-          if [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "A newer commit is on main; skipping this deployment"
-          fi
-
-      # Second check is performed inside deploy_vm2.sh,
-      # immediately before modifying the deployed image.
-      - name: Deploy API to VM2
-        if: steps.head.outputs.deploy == 'true'
-        env:
-          IMAGE_TAG: ${{ github.sha }}
-          VERIFY_MAIN_HEAD: "true"
-          INSTALL_DEPLOY_CONFIG: "1"
-        run: |
-          bash scripts/deploy_vm2.sh "$IMAGE_TAG"
-      - name: Deploy MLflow champion on the updated VM2
-        if: steps.head.outputs.deploy == 'true'
-        run: bash "${DEPLOY_DIR:-/home/mlops/flight-delay}/deploy_model.sh" --after-image "$GITHUB_SHA"

@@ -1177,10 +1177,20 @@ def test_registration_can_stage_without_touching_champion(
             pass
 
     monkeypatch.setattr(tracking.mlflow, "start_run", lambda **kw: Run())
-    monkeypatch.setattr(tracking.mlflow.pyfunc, "save_model", lambda *a, **kw: None)
-    bundle = tmp_path / "bundle"
+    saved = []
+    monkeypatch.setattr(
+        tracking.mlflow.pyfunc,
+        "save_model",
+        lambda *a, **kw: saved.append(
+            [p.is_symlink() for p in Path(kw["artifacts"]["bundle"]).rglob("*")]
+        ),
+    )
+    # DVC's symlink cache: the bundle's files link to a cache outside it.
+    bundle, cache = tmp_path / "bundle", tmp_path / "dvc-cache"
     bundle.mkdir()
-    (bundle / "frozen.json").write_text(
+    cache.mkdir()
+    (bundle / "frozen.json").symlink_to(cache / "frozen")
+    (cache / "frozen").write_text(
         json.dumps(
             {
                 "features": ["a"],
@@ -1239,6 +1249,7 @@ def test_registration_can_stage_without_touching_champion(
         promotion=promotion,
     )
     assert result["promoted"] is expected
+    assert saved == [[False]]
     assert aliases[0] == ("synthetic-only", "staging", "5")
     assert state["champion"] == ("5" if expected else "4")
     if promotion == "disabled":

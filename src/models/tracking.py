@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -582,12 +583,15 @@ def register_fixed_candidate(
                     )
         with TemporaryDirectory() as temporary:
             model_path = Path(temporary) / "model"
+            # MLflow refuses links that leave the bundle, such as DVC's symlink
+            # cache; copytree stores the files they point to.
+            copy = shutil.copytree(bundle, Path(temporary) / "bundle")
             mlflow.pyfunc.save_model(
                 str(model_path),
                 python_model=FrozenFeatureModel(),
-                artifacts={"bundle": str(bundle)},
+                artifacts={"bundle": str(copy)},
                 signature=feature_signature(frozen["features"]),
-                pip_requirements=str(bundle / "model-requirements.txt"),
+                pip_requirements=str(copy / "model-requirements.txt"),
                 code_paths=["src"],
             )
             client.log_artifacts(run.info.run_id, str(model_path), "model")

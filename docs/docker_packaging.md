@@ -43,10 +43,16 @@ change the JSON file and restart Grafana.
 
 | Dashboard row | Panels |
 | :--- | :--- |
+| Infrastructure and alerts | API up or down and uptime, CPU and resident memory of the API process, firing alerts and a table of pending and firing alerts |
 | Service | Loaded model, `/classify` requests per second, 5xx rate, p95 latency |
 | Traffic and errors | Requests per second by endpoint, 4xx and 5xx rate |
 | Latency | `/classify` p50, p95, p99; inference time by mode |
 | Predictions | Class share (filter by mode), instances per second, fallback share, discarded values by field, batch size, label deliveries |
+| Model performance (delayed labels) | Macro F1 by window, recall by class, worst subgroup, AUC and accuracy, degraded subgroups, label shift |
+| Input drift | PSI by feature per day and per round, drifted features, unseen categories, predicted class share, report age |
+
+The CPU and memory panels cover the API process only, from the process
+metrics of its Prometheus client; VM 2 itself has no exporter.
 
 Locally, Grafana is at `http://localhost:3000` (user `admin`, password `admin`
 unless `GRAFANA_ADMIN_PASSWORD` is set) and Prometheus at

@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 from prometheus_client import REGISTRY
 
@@ -164,6 +165,25 @@ def test_dashboard_and_alerts_query_only_metrics_the_api_exposes():
             re.findall(r"\b((?:flight_delay|http)_[a-z0-9_]+)", path.read_text())
         )
         assert queried <= exposed, (path.name, queried - exposed)
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/stat").exists(), reason="process metrics need Linux /proc"
+)
+def test_dashboard_process_metrics_come_from_the_api_registry():
+    from src.api.app import app  # noqa: F401
+
+    exposed = {family.name for family in REGISTRY.collect()}
+    dashboard = (
+        MONITORING_DIR / "grafana/dashboards/flight-delay-api.json"
+    ).read_text()
+    queried = set(re.findall(r"\b(process_[a-z_]+?)(?:_total)?\b", dashboard))
+    assert queried == {
+        "process_cpu_seconds",
+        "process_resident_memory_bytes",
+        "process_start_time_seconds",
+    }
+    assert queried <= exposed
 
 
 def test_prometheus_loads_the_alert_rules_and_sends_to_alertmanager():

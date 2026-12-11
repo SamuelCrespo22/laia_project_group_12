@@ -6,6 +6,7 @@
 | `mlflow` | `ghcr.io/mlflow/mlflow:v3.18.0` | Image default | Tracking server on port 5000 |
 | `training` | `docker/Dockerfile.train` | `trainer` (UID 10001) | Runs `python -m src.models.train` |
 | `prometheus` | `prom/prometheus:v3.1.0` | Image default | Scrapes `api:8000/metrics` every 15 s, port 9090 |
+| `alertmanager` | `prom/alertmanager:v0.28.1` | Image default | Sends alerts to Discord, port 9093 (VM 2 only) |
 | `grafana` | `grafana/grafana:11.4.0` | Image default | Dashboards, port 3000 |
 
 Serving and training have separate dependency files, so the serving image has
@@ -39,12 +40,12 @@ between machines has to be opened for it. It keeps 90 days of data, capped at
 2 GB, in the `prometheus-data` volume. Grafana gets its Prometheus data source
 and the *Flight delay API* dashboard from `docker/monitoring/grafana/`, and
 keeps its own state in `grafana-data`. The dashboard is read-only in the UI:
-change the JSON file and restart Grafana.
+change the JSON file; Grafana reloads it within 10 seconds.
 
 | Dashboard row | Panels |
 | :--- | :--- |
 | Infrastructure and alerts | API up or down and uptime, CPU and resident memory of the API process, firing alerts and a table of pending and firing alerts |
-| Service | Loaded model, `/classify` requests per second, 5xx rate, p95 latency |
+| Service | Loaded model, and over the last hour: `/classify` requests, 5xx rate of `/classify` and `/labels`, `/classify` p95 latency |
 | Traffic and errors | Requests per second by endpoint, 4xx and 5xx rate |
 | Latency | `/classify` p50, p95, p99; inference time by mode |
 | Predictions | Class share (filter by mode), instances per second, fallback share, discarded values by field, batch size, label deliveries |
@@ -68,8 +69,15 @@ echo 'GRAFANA_ADMIN_PASSWORD=<generated password>' >> .env
 chmod 600 .env
 ```
 
+Grafana stores the admin password in `grafana-data` on its first start; a new
+value in `.env` later does not change it (use `grafana cli admin
+reset-admin-password` inside the container).
+
 The deployment installs `compose.vm2.yml`, but not `docker/monitoring/`: copy
-that folder to `/home/mlops/flight-delay/` when it changes. Over the VPN, the
+that folder to `/home/mlops/flight-delay/` when it changes, then recreate
+Prometheus and Alertmanager (`docker compose -f compose.vm2.yml up -d
+--force-recreate prometheus alertmanager`); Grafana picks up the dashboard by
+itself. Every container keeps at most three 10 MB log files. Over the VPN, the
 API is at `http://<VM 2 address>:8080` (port 8000 is blocked on the DEI VMs;
 inside the Compose network it stays 8000), Grafana at `:3000`, Prometheus at
 `:9090` and Alertmanager at `:9093`.
@@ -187,6 +195,8 @@ retried. Output is in the job log on GitHub.
 When `ci.yml` passes on a push to `main`, `cd.yml` builds the serving and
 training images of that commit, tags them with its SHA and pushes them to GHCR
 (`publish-image`). The
+published serving image is scanned with Trivy again, with the CI limits, because
+it is a new build and `apt-get upgrade` may differ from the one CI tested. The
 `deploy-vm2` job then runs `scripts/deploy_vm2.sh <sha>` on a self-hosted
 runner on VM 2:
 

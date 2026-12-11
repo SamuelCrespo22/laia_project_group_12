@@ -58,6 +58,14 @@ def read(directory, kind, skipped):
     return dict(entries(directory, kind, skipped))
 
 
+def write_report(path, text):
+    """Replace ``path`` in one step, so /metrics never reads half a report."""
+    path = Path(path)
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+
+
 def _aligned(values, size):
     return values if isinstance(values, list) and len(values) == size else [None] * size
 
@@ -469,11 +477,9 @@ def main(argv=None):
     )
     folder = args.output / report["mode"]
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "performance.json").write_text(
-        json.dumps(report, indent=2) + "\n", encoding="utf-8"
-    )
+    write_report(folder / "performance.json", json.dumps(report, indent=2) + "\n")
     markdown = render_markdown(report)
-    (folder / "performance.md").write_text(markdown, encoding="utf-8")
+    write_report(folder / "performance.md", markdown)
     print(markdown.splitlines()[2] if report["overall"] else "No labelled rounds yet.")
     return report
 

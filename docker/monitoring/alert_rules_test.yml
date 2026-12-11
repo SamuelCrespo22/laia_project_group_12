@@ -149,6 +149,41 @@ tests:
               summary: Input drift on the last flight day (live)
               description: 2 input features of the served model passed PSI 0.25 on the last complete flight day.
 
+  - name: A missed scrape does not resolve a firing drift alert
+    interval: 1m
+    input_series:
+      - series: 'flight_delay_drifted_features{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '2x10 stale 2x10'
+      - series: 'flight_delay_drift_flights{job="flight-delay-api", instance="api:8000", mode="live", window="last_day"}'
+        values: '18000x10 stale 18000x10'
+      - series: 'flight_delay_report_timestamp_seconds{job="flight-delay-api", instance="api:8000", report="drift", mode="live"}'
+        values: '0+60x10 stale 720+60x10'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: FlightDelayInputDrift
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+            exp_annotations:
+              summary: Input drift on the last flight day (live)
+              description: 2 input features of the served model passed PSI 0.25 on the last complete flight day.
+      - eval_time: 13m
+        alertname: FlightDelayInputDrift
+        exp_alerts:
+          - exp_labels:
+              job: flight-delay-api
+              instance: api:8000
+              mode: live
+              window: last_day
+              severity: warning
+            exp_annotations:
+              summary: Input drift on the last flight day (live)
+              description: 2 input features of the served model passed PSI 0.25 on the last complete flight day.
+
   - name: A stale report silences its alerts and raises its own
     interval: 1m
     input_series:

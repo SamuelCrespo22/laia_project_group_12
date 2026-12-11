@@ -216,6 +216,27 @@ def test_failed_image_removal_keeps_the_deployment(deployment):
     assert "Could not remove old image" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "flag, verified",
+    [
+        ("PERIOD_CLASSIFY=1", True),
+        ("NODRIFT_CLASSIFY=1", True),
+        ("PERIOD_CLASSIFY=0\nNODRIFT_CLASSIFY=1", False),
+        ("", False),
+    ],
+)
+def test_bundle_is_verified_under_the_new_and_the_old_flag(deployment, flag, verified):
+    with deployment["env_file"].open("a") as env_file:
+        env_file.write(f"{flag}\n" if flag else "")
+    verifier = deployment["home"] / "deploy_model.sh"
+    verifier.write_text(f'echo "$*" >> "{deployment["stubs"]}/verified"\n')
+
+    result = run_deployment(deployment)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (deployment["stubs"] / "verified").exists() == verified
+
+
 def test_rejects_a_tag_that_is_not_a_full_sha(deployment):
     result = run_deployment(deployment, "latest")
 

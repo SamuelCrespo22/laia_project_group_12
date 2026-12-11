@@ -302,7 +302,10 @@ checked against VM 2's Prometheus history from 4 to 11 December 2026.
 | `FlightDelayReportMissing` | No live drift or performance report for 2 hours | warning | Without reports, the model alerts above are silent |
 
 Drift, Macro F1 and subgroup alerts require a report less than 2 hours old,
-so a stopped job raises only the stale-report alert.
+so a stopped job raises only the stale-report alert. They also keep firing for
+15 minutes after their condition clears (`keep_firing_for`): a missed scrape
+while the API restarts would otherwise resolve them and post a new alert to
+Discord 5 minutes later.
 
 ## Known gaps
 

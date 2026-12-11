@@ -64,6 +64,7 @@ groups:
           and on (instance, mode)
           (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="drift"}) <= 7200
         for: 5m
+        keep_firing_for: 15m
         labels:
           severity: warning
         annotations:
@@ -80,6 +81,7 @@ groups:
           and on (instance, mode)
           (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="performance"}) <= 7200
         for: 5m
+        keep_firing_for: 15m
         labels:
           severity: warning
         annotations:
@@ -92,6 +94,7 @@ groups:
           and on (instance, mode)
           (time() - flight_delay_report_timestamp_seconds{job="flight-delay-api", report="performance"}) <= 7200
         for: 5m
+        keep_firing_for: 15m
         labels:
           severity: info
         annotations:

@@ -51,6 +51,15 @@ jobs:
           tags: |
             ${{ env.IMAGE_PREFIX }}-serving:${{ env.SHA }}
 
+      - name: Scan the published serving image with Trivy
+        run: |
+          docker pull "${IMAGE_PREFIX}-serving:${SHA}"
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.77.0 image --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            "${IMAGE_PREFIX}-serving:${SHA}"
+
       - name: Build and push training image
         uses: docker/build-push-action@v7
         with:

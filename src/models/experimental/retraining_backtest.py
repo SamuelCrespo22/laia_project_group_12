@@ -79,6 +79,12 @@ POLICIES = (
 )
 MIN_FLIGHTS_PER_WEEK = 2000
 MIN_DAYS_PER_BLOCK = 3
+STARTED = time.perf_counter()
+
+
+def progress(message):
+    """One progress line with the minutes since the process started."""
+    print(f"[{(time.perf_counter() - STARTED) / 60:5.1f} min] {message}", flush=True)
 
 
 def read_json(path):
@@ -286,6 +292,7 @@ class Backtest:
         started = time.perf_counter()
         days, blocks = self.training_days()
         day = days[(days >= self.boundaries[1]) & (days < self.boundaries[2])][0]
+        progress("benchmark: measuring replay and fit on this machine")
         tick = time.perf_counter()
         frame = labelled_day(self.replay(self.sampling_names, False), day)
         training_day = time.perf_counter() - tick
@@ -352,10 +359,12 @@ class Backtest:
                 directory = out / "samples" / f"block-{index}"
                 directory.mkdir(parents=True)
                 paths = []
-                for day in days[(days >= start) & (days < end)]:
+                block = days[(days >= start) & (days < end)]
+                for number, day in enumerate(block, 1):
                     path = directory / f"{day.date()}.parquet"
                     labelled_day(replay, day).to_parquet(path, index=False)
                     paths.append(path)
+                    progress(f"initial: block {index + 1}/3, day {number}/{len(block)} ({day.date()})")
                 # The production cutoffs (train.run_fixed / prepare_sample).
                 cutoff = self.boundaries[max(2, index + 1)].tz_localize("UTC")
                 previous_total = sum(len(mature(p, cutoff)) for p in previous)
@@ -371,6 +380,7 @@ class Backtest:
                     fraction=self.s["fraction"],
                 )
                 previous.extend(paths)
+        progress("initial: engineering the 217 features of the coreset")
         with measure("cpu") as stages["engineering"]:
             features = enrich_sample(
                 str(splits["train"]),
@@ -381,6 +391,7 @@ class Backtest:
                 self.airports,
                 out / "features",
             )
+        progress("initial: fitting the initial model")
         model = out / "model"
         model.mkdir()
         _, digest, rows, _ = fit_bundle(
@@ -414,6 +425,7 @@ class Backtest:
                 for day, count in zip(days, quotas(plan["flights_per_week"], len(days))):
                     frame, flights = sampled_day(replay, day, count, self.s["seed"])
                     frame.to_parquet(directory / f"{day.date()}.parquet", index=False)
+                    progress(f"weeks: week {index + 1}/{len(self.weeks)}, {day.date()} ({len(frame)} flights)")
                     eligible += flights
                     rows += len(frame)
             artifacts.write_json(
@@ -473,6 +485,7 @@ class Backtest:
         key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
         directory = self.root / "models" / f"{cutoff}-{key}"
         if not (directory / "checkpoint.json").is_file():
+            progress(f"run: fitting the retraining at cutoff {cutoff}")
             shutil.rmtree(directory, ignore_errors=True)
             directory.mkdir(parents=True)
             plan = feature_plan({**self.train_period, "end": cutoff}, self.frozen)
@@ -579,6 +592,7 @@ class Backtest:
         for policy in self.s["policies"]:
             if policy not in POLICIES:
                 raise ValueError(f"Unknown policy {policy}")
+            progress(f"run: policy {policy}")
             serving, since, weeks, used = 0, 0, [], {"initial"}
             for index in range(len(self.weeks)):
                 key, bundle = self.model(serving)
@@ -638,7 +652,7 @@ class Backtest:
                 tick = time.perf_counter()
                 stage()
                 timings[name] = time.perf_counter() - tick
-                print(f"{name}: {timings[name] / 60:.1f} min", flush=True)
+                progress(f"{name} done in {timings[name] / 60:.1f} min")
         timings["total"] = time.perf_counter() - started
         artifacts.write_json(self.root / "timings.json", timings)
         return timings

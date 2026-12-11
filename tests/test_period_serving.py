@@ -111,6 +111,40 @@ def test_classify_requires_an_unambiguous_flight_and_keeps_batch_order(monkeypat
     assert calls == [date(2023, 7, 1), date(2023, 7, 2)]
 
 
+def test_classify_falls_back_when_a_day_fails_unexpectedly(monkeypatch):
+    predictor = PeriodPredictor.__new__(PeriodPredictor)
+    predictor.start = date(2023, 7, 1)
+    records = np.rec.fromrecords(
+        [("AA", "JFK", "LAX", 900, "1", 1)],
+        names="carrier,origin,destination,scheduled_departure,flight_number,prediction_at",
+    )
+
+    def daily(day):
+        if day.day == 2:
+            raise KeyError("column missing from the replayed day")
+        return DayFeatures(np.array([[0, 0, 1]]), records), "memory", {}
+
+    class Model:
+        def predict_proba(self, matrix):
+            return matrix
+
+    monkeypatch.setattr(predictor, "daily", daily)
+    predictor.model = Model()
+    flight = {
+        "FL_DATE": "2023-07-01",
+        "OP_UNIQUE_CARRIER": "AA",
+        "ORIGIN": "JFK",
+        "DEST": "LAX",
+        "CRS_DEP_TIME": 900,
+    }
+    result = predictor.classify(
+        [flight, {**flight, "FL_DATE": "2023-07-02"}], "on_time"
+    )
+
+    assert result.classifications == ["severe_delay", "on_time"]
+    assert result.fallback == 1
+
+
 def write_bts_zip(path, year, month, target_arrival_delay=70):
     values = {
         source: (

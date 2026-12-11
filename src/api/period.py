@@ -180,6 +180,11 @@ class PeriodPredictor:
                     exc_info=True,
                 )
                 continue
+            except Exception:
+                # Any other failure keeps the fallback for this day's flights
+                # instead of failing the whole batch with a 500.
+                LOGGER.exception("feature pipeline /classify failed for %s", day)
+                continue
             rows = defaultdict(list)
             for index, row in enumerate(data.records):
                 key = (

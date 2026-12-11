@@ -24,9 +24,10 @@ input drift and label shift detection, and alerts to Discord through
 Alertmanager. Since 7 December VM 2 serves the No-Drift model (`champion`
 version 4).
 
-Not implemented yet: training from GitHub Actions (self-hosted runner on VM 1).
-See [docs/milestones_and_issues.md](docs/milestones_and_issues.md) for the
-status and the plan.
+Not on `main`: training from GitHub Actions on the VM 1 runner, with DVC and
+continuous training on the labelled live rounds. It works on the
+`feature/5.2-dvc-continuous-training` branch; see
+[docs/milestones_and_issues.md](docs/milestones_and_issues.md).
 
 ## Documentation
 
@@ -141,7 +142,7 @@ it in the provisioned *Flight delay API* dashboard (port 3000). See
 | :--- | :--- | :--- |
 | `ci.yml` | Pull requests and pushes to `main` | `lint-and-test` (lock files in sync with the requirements, actionlint, shell syntax, `flake8`, `black`, `isort`, `mypy`, `pip-audit`, `pytest` with at least 80% coverage of `src/`), then `docker-integration` (builds both images, scans them with Trivy and tests the Compose stack) |
 | `cd.yml` | `ci.yml` succeeded on a push to `main` | `publish-image` publishes the serving and training images of the tested commit to GHCR, tagged with its SHA, then `deploy-vm2` deploys the serving image to VM 2 |
-| `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). Not usable from `main` yet: the job has no data; the working retraining is on `feature/3.4-vm1-retraining` (#43) |
+| `training.yml` | Manual | Runs training on the VM 1 self-hosted runner (`vm1` label). The version on `main` is a placeholder with no data; the working workflow, with the fixed and continuous pipelines, is on `feature/5.2-dvc-continuous-training` (#43, #48) |
 
 Merging into `main` requires the `lint-and-test` check to pass. Dependabot
 (`.github/dependabot.yml`) proposes weekly updates for the actions and new

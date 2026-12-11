@@ -280,3 +280,37 @@ def test_training_label_shares_and_their_calibration():
     assert summary["n_windows"] == 2
     assert summary["psi"]["OP_UNIQUE_CARRIER"]["max"] > 0
     assert set(summary["psi"]) == {"all", "OP_UNIQUE_CARRIER"}
+
+
+def test_counted_scores_equal_those_of_every_flight():
+    import numpy as np
+    from sklearn.metrics import confusion_matrix, roc_auc_score
+
+    from src.data.preprocessor import CLASSES
+    from src.monitoring.performance import NAMES, _score
+
+    rng = np.random.default_rng(0)
+    label = rng.integers(0, 3, 2000).astype(np.int8)
+    prediction = rng.integers(0, 3, 2000).astype(np.int8)
+    # Few distinct values, so many flights share each threshold.
+    probabilities = rng.choice([0.1, 0.25, 0.5, 0.75, 0.9], size=(2000, 3))
+    probabilities[rng.random(2000) < 0.1, 1] = np.nan
+
+    result = _score(label, prediction, probabilities)
+
+    truth, guess = NAMES[label], NAMES[prediction]
+    scored = ~np.isnan(probabilities).any(axis=1)
+    aucs = [
+        roc_auc_score(truth[scored] == name, probabilities[scored, column])
+        for column, name in enumerate(CLASSES)
+    ]
+    assert result["macro_f1"] == f1_score(
+        truth, guess, average="macro", zero_division=0
+    )
+    assert result["accuracy"] == (truth == guess).mean()
+    assert result["auc_ovr_macro"] == np.mean(aucs)
+    assert result["auc_support"] == scored.sum()
+    assert (
+        result["confusion_matrix"]
+        == confusion_matrix(truth, guess, labels=list(CLASSES)).tolist()
+    )

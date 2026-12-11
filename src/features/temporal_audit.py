@@ -19,7 +19,7 @@ PREDECESSOR_SIGNALS = frozenset(
 INTERVAL_SIGNALS = frozenset(
     {"interdeparture_time", "interarrival_time", "time_since_last_operation"}
 )
-FEATURE_SEMANTICS = "nodrift-visible-v1"
+FEATURE_SEMANTICS = "visible-events-v1"
 
 
 def month_end(day):

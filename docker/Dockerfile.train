@@ -18,7 +18,9 @@ RUN pip install --no-cache-dir --require-hashes \
     -r /app/requirements-training.lock
 
 COPY src/ /app/src/
+COPY scripts/ /app/scripts/
 COPY configs/ /app/configs/
+COPY data/reference/airports.dat /app/data/reference/airports.dat
 
 RUN mkdir -p /app/data /app/models /app/reports
 
@@ -29,4 +31,4 @@ USER trainer
 
 ENV MLFLOW_TRACKING_URI=http://mlflow:5000
 
-CMD ["python", "-m", "src.models.train"]
+CMD ["python", "-m", "src.models.train", "--config", "configs/config.yaml", "--mode", "fixed"]

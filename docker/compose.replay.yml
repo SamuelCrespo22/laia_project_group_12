@@ -1,0 +1,17 @@
+# Optional addition to the existing VM2 Compose. Set host paths explicitly.
+services:
+  api:
+    environment:
+      PERIOD_MODEL_ROOT: /app/nodrift-model
+      PERIOD_CLASSIFY: ${PERIOD_CLASSIFY:-0}
+      BTS_ARCHIVE_DIR: /app/bts
+      FEATURE_CACHE_DIR: /app/cache/features
+      FEATURE_CACHE_MEMORY_BYTES: ${FEATURE_CACHE_MEMORY_BYTES:-67108864}
+      PERIOD_MAX_DAYS: ${PERIOD_MAX_DAYS:-7}
+    volumes:
+      - ${MODEL_BUNDLE_HOST_DIR:?Set the local baseline package directory}:/app/nodrift-model:ro
+      - ${BTS_ARCHIVE_HOST_DIR:?Set the writable BTS archive directory}:/app/bts
+      - feature-cache:/app/cache/features
+
+volumes:
+  feature-cache:

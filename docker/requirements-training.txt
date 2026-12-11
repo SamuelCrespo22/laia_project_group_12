@@ -6,8 +6,14 @@ pyarrow==25.0.1
 scikit-learn==1.6.1
 lightgbm==4.6.0
 joblib==1.6.0
+xgboost-cpu==3.2.0
+tsfresh==0.21.2
+psutil>=6,<8
+tzdata==2026.5
+threadpoolctl>=3.1,<4
 
 mlflow>=3.18.0,<4.0.0
+dvc>=3.40,<4
 
 pyyaml>=6.0.1
 filelock>=4.3,<5

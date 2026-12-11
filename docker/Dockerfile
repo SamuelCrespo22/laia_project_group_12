@@ -21,7 +21,7 @@ COPY src/ /app/src/
 COPY configs/ /app/configs/
 # Training statistics for the drift job (python -m src.monitoring.drift)
 COPY data/reference/ /app/data/reference/
-COPY scripts/ingest_bts.py scripts/sync_nodrift_bundle.py /app/scripts/
+COPY scripts/__init__.py scripts/ingest_bts.py scripts/sync_model_bundle.py /app/scripts/
 
 # Create a non-root user, who owns the /classify and /labels traffic folder
 RUN useradd --create-home --uid 10001 appuser \

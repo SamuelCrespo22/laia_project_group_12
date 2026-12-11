@@ -35,8 +35,9 @@ esac
 """,
     "docker": """#!/usr/bin/env bash
 echo "docker $*" >> "$STUB_DIR/calls"
-if [[ "$*" == *'run --rm'* ]]; then
-  jq -n '{version:"4"}' > "$MODEL_DIR/nodrift/current.json"
+if [[ "$*" == *'run --rm'*'scripts.sync_model_bundle'* ]]; then
+  # Only the bundle sync writes current.json; the chown and cache runs do not.
+  jq -n '{version:"4"}' > "$MODEL_DIR/bundles/current.json"
 elif [[ "$*" == *'exec -T'* ]]; then
   fallback=0
   [[ ! -f "$STUB_DIR/smoke_fails" ]] || fallback=1
@@ -134,25 +135,37 @@ def test_bundle_switch_and_rollback(deployment, smoke_fails):
     info = json.loads(release.read_text())
     info["model_version"]["tags"] = [{"key": "bundle_sha256", "value": "a" * 64}]
     release.write_text(json.dumps(info))
-    (deployment.home / "smoke.json").write_text('{"instances":[{}]}')
-    with deployment.env_file.open("a") as config:
-        config.write("NODRIFT_SMOKE_REQUEST=smoke.json\n")
+    (deployment.models / "FAILED_VERSION").write_text("4\n")
     if smoke_fails:
         (deployment.stubs / "smoke_fails").touch()
-    result = deployment.run(check=False)
+    result = deployment.run("--after-image", "abc", check=False)
     assert result.returncode == int(smoke_fails), result.stderr
     assert any("--version 4" in call for call in deployment.docker_calls())
+    assert any(
+        "chown api 10001:10001 /app/bts" in call for call in deployment.docker_calls()
+    )
+    assert any(
+        "PeriodPredictor" in call and "2023-07-31" in call
+        for call in deployment.docker_calls()
+    )
     assert deployment.model.read_text().strip() == "model-3"
     assert not (deployment.home / ".deploy-model.previous").exists()
     if smoke_fails:
         assert deployment.installed() == "3"
         assert deployment.installed("FAILED_VERSION") == "4"
-        assert "NODRIFT_CLASSIFY" not in deployment.env()
-        assert not (deployment.models / "nodrift/current.json").exists()
+        assert "PERIOD_CLASSIFY" not in deployment.env()
+        assert not (deployment.models / "bundles/current.json").exists()
     else:
         assert deployment.installed() == "4"
-        assert deployment.env()["NODRIFT_CLASSIFY"] == "1"
-        assert (deployment.models / "nodrift/current.json").exists()
+        assert deployment.env()["PERIOD_CLASSIFY"] == "1"
+        assert (deployment.models / "bundles/current.json").exists()
+    # Only a healthy deployment is recorded on the registered version; the
+    # first run above already recorded version 3.
+    recorded = [c for c in deployment.calls if "model-versions/set-tag" in c]
+    assert sum('"version":"3"' in c for c in recorded) == 1
+    version_4 = [c for c in recorded if '"version":"4"' in c]
+    assert len(version_4) == (0 if smoke_fails else 1)
+    assert all("image=abc" in c for c in version_4)
 
 
 def test_first_run_installs_the_champion(deployment):
@@ -167,6 +180,9 @@ def test_first_run_installs_the_champion(deployment):
     assert deployment.docker_calls() == [
         "docker compose -f compose.vm2.yml up -d --force-recreate api"
     ]
+    assert any(
+        "set-tag" in c and '"key":"deployment.vm2"' in c for c in deployment.calls
+    )
 
 
 def test_same_version_does_nothing(deployment):
@@ -264,3 +280,36 @@ def test_cron_keeps_other_entries(deployment):
     lines = (deployment.stubs / "crontab").read_text().splitlines()
     assert lines[0] == "0 1 * * * /usr/bin/backup"
     assert len(lines) == 2
+
+
+def test_bundle_smoke_test_uses_the_versions_held_out_flight(deployment):
+    """A continuous-training champion serves flights from its held-out start on;
+    its registered smoke_request replaces the 2023 default request."""
+    deployment.run()
+    deployment.champion(4)
+    release = deployment.stubs / "champion.json"
+    info = json.loads(release.read_text())
+    request = {
+        "instances": [
+            {
+                "FL_DATE": "2024-02-23",
+                "OP_UNIQUE_CARRIER": "DL",
+                "OP_CARRIER_FL_NUM": 7,
+                "ORIGIN": "ATL",
+                "DEST": "BOS",
+                "CRS_DEP_TIME": 805,
+            }
+        ]
+    }
+    info["model_version"]["tags"] = [
+        {"key": "bundle_sha256", "value": "a" * 64},
+        {"key": "smoke_request", "value": json.dumps(request)},
+    ]
+    release.write_text(json.dumps(info))
+    result = deployment.run("--after-image", "abc", check=False)
+    assert result.returncode == 0, result.stderr
+    warmed = [c for c in deployment.docker_calls() if "PeriodPredictor" in c]
+    assert warmed and "2024-02-23" in warmed[0] and "2023-07-31" not in warmed[0]
+    classify = [c for c in deployment.calls if "/classify" in c]
+    assert '"OP_UNIQUE_CARRIER":"DL"' in classify[0]
+    assert deployment.installed() == "4"

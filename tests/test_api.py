@@ -21,6 +21,23 @@ FLIGHT = {
 }
 
 
+def test_environment_aliases_prefer_current_names(monkeypatch):
+    from pathlib import Path
+
+    import yaml
+
+    from src.api.app import serving_settings
+
+    aliases = yaml.safe_load(Path("configs/config.yaml").read_text())["compatibility"][
+        "environment"
+    ]
+    monkeypatch.delenv("PERIOD_CLASSIFY", raising=False)
+    monkeypatch.setenv(aliases["PERIOD_CLASSIFY"], "1")
+    assert serving_settings()["period_classify"] is True
+    monkeypatch.setenv("PERIOD_CLASSIFY", "0")
+    assert serving_settings()["period_classify"] is False
+
+
 def flight(label):
     return {**FLIGHT, "DISTANCE": DISTANCE_BY_CLASS[label]}
 

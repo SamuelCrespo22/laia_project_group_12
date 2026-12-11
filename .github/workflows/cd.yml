@@ -92,3 +92,6 @@ jobs:
           INSTALL_DEPLOY_CONFIG: "1"
         run: |
           bash scripts/deploy_vm2.sh "$SHA"
+      - name: Deploy MLflow champion on the updated VM2
+        if: steps.head.outputs.deploy == 'true'
+        run: bash "${DEPLOY_DIR:-/home/mlops/flight-delay}/deploy_model.sh" --after-image "$SHA"

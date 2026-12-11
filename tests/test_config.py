@@ -11,8 +11,8 @@ import yaml
 from src.api.app import serving_settings
 from src.data.preprocessor import CLASSES, DEFAULT_CONFIG_PATH, load_config
 from src.data.temporal_split import load_split_config
+from src.models.experiments import ablations
 from src.models.factory import create_model
-from src.models.search import ablations
 
 
 @pytest.fixture(scope="module")

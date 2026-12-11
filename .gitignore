@@ -57,6 +57,9 @@ data/processed/*
 !data/processed/.gitkeep
 data/interim/*
 !data/interim/.gitkeep
+# Continuous training (Issue 5.2): DVC outputs and the exported rounds
+data/continuous/
+data/rounds/
 
 # Models & Artifacts
 models/*

@@ -171,10 +171,12 @@ sudo chown 10001:10001 /opt/flight-delay/traffic
 bash deploy_model.sh                 # Check once
 ```
 
-The `Deploy Model` workflow (`deploy-model.yml`) runs it on the VM 2 runner
-after every successful `Manual Training` run, every hour at :40 UTC, and on
-demand from *Actions → Deploy Model → Run workflow*: run it by hand after
-promoting a `champion` outside training. The script does nothing when the
+On the VM 2 runner it runs from three workflows: the `deploy` job of
+`training.yml` after a promotion applied on `main`; `Ativar champion na VM2`
+(`deploy-champion.yml`), started by hand after promoting a `champion` outside
+training, which also checks the version on `/health`; and `Deploy Model`
+(`deploy-model.yml`) every hour at :40 UTC, in case a promotion was not
+followed by either. The script does nothing when the
 version is already installed. It recreates only the `api` container, so
 Prometheus and Grafana keep running. A new version must pass the `/health`
 check, otherwise the previous model is restored and that version is not
@@ -385,7 +387,7 @@ MLflow migrates its database schema in one direction only, so upgrade a
    docker compose -f compose.vm1.yml up -d
    ```
 
-3. Run the `Deploy Model` workflow and check its log.
+3. Run the `Ativar champion na VM2` workflow and check its log.
 
 The API on VM 2 serves its local model, so it keeps answering while MLflow is
 down. Clients must use the same MLflow major version as the server.

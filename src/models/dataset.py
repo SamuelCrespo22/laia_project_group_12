@@ -105,6 +105,7 @@ def prepare_split(
     batch_size=50000,
     memory_budget_mb=1024,
     extra_columns=(),
+    window=None,
 ):
     """Sample raw eligible records before feature materialization, stratified by day.
 
@@ -116,10 +117,18 @@ def prepare_split(
         not isinstance(sample_size, int) or sample_size < 1
     ):
         raise ValueError("sample_size must be a positive integer or null")
+
+    def batches():
+        for raw in raw_batches(path, period, preprocessing, batch_size, extra_columns):
+            if window is not None:
+                raw = raw.loc[raw.FL_DATE.between(*window)]
+            if not raw.empty:
+                yield raw
+
     raw_count = eligible_count = 0
     counts, chunks = {}, []
     retained_bytes = 0
-    for raw in raw_batches(path, period, preprocessing, batch_size, extra_columns):
+    for raw in batches():
         raw_count += len(raw)
         eligible = filter_valid_flights(raw)
         eligible_count += len(eligible)
@@ -136,7 +145,7 @@ def prepare_split(
         quotas = _day_quotas(counts, min(sample_size, eligible_count))
         rng = np.random.default_rng(seed)
         reservoirs, sizes = {}, {}
-        for raw in raw_batches(path, period, preprocessing, batch_size, extra_columns):
+        for raw in batches():
             eligible = filter_valid_flights(raw)
             eligible = eligible.assign(_priority=rng.random(len(eligible)))
             for day, group in eligible.groupby(
@@ -185,3 +194,14 @@ def prepared_batches(path, period, preprocessing, batch_size=50000, extra_column
         X, y = frame.drop(columns=TARGET_COLUMN), frame[TARGET_COLUMN]
         assert_no_leakage_columns(X.columns)
         yield X, y, X[["OP_UNIQUE_CARRIER", "ORIGIN"]], len(raw)
+
+
+def eligible_training_days(train_path, batch_size):
+    """Read the day calendar from the eligible rows of published train."""
+    days = set()
+    for batch in pq.ParquetFile(train_path).iter_batches(
+        batch_size=batch_size, columns=["FL_DATE", *LABEL_SOURCE_COLUMNS]
+    ):
+        eligible = filter_valid_flights(batch.to_pandas())
+        days.update(pd.to_datetime(eligible.FL_DATE).dt.normalize().unique())
+    return pd.DatetimeIndex(sorted(days))

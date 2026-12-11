@@ -1,0 +1,36 @@
+name: Ativar champion na VM2
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, vm2]
+    timeout-minutes: 30
+    concurrency:
+      group: flight-delay-vm2-deployment
+      cancel-in-progress: false
+    steps:
+      - name: Instalar o champion e confirmar a versão ativa
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "${DEPLOY_DIR:-/home/mlops/flight-delay}"
+          bash deploy_model.sh
+          source .env
+          name=${REGISTERED_MODEL:-flight-delay-severity}
+          expected=$(curl -fsSG --max-time 15 "$MLFLOW_URL/api/2.0/mlflow/registered-models/alias" \
+            --data-urlencode "name=$name" --data-urlencode "alias=champion" | jq -er '.model_version.version | tostring')
+          health=$(curl -fsS --max-time 10 http://localhost:8080/health)
+          echo "Champion: $name v$expected"
+          echo "$health" | jq '{status, model}'
+          if ! jq -e --arg name "$name" --arg version "$expected" \
+            '.status == "ok" and .model.name == $name and (.model.version | tostring) == $version' <<< "$health" >/dev/null; then
+            if [[ -f "${MODEL_DIR:-/opt/flight-delay/models}/FAILED_VERSION" ]]; then
+              echo "Versão com falha anterior: $(cat "${MODEL_DIR:-/opt/flight-delay/models}/FAILED_VERSION")"
+            fi
+            exit 1
+          fi

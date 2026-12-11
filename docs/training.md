@@ -411,3 +411,481 @@ groups with at least 100 flights; the full detail is in `metrics.json`.
 `flight-delay-severity` with the alias `staging`. It takes the alias `champion`
 only if its validation Macro F1 is strictly higher than the Dummy reference and
 the current champion, on the same validation file.
+
+
+## Issue #43 — fixed selected configuration retraining
+
+Install `docker/requirements-training.txt` in the local training environment.
+The official entrypoint is `python -m src.models.train --config configs/config.yaml --mode fixed`.
+Set `MLFLOW_TRACKING_URI=http://10.17.0.175:5000` when executing from another host.
+Training rejects a scikit-learn version different from the configured serving version.
+It rebuilds the published temporal splits, constructs a new incremental Leverage
+5% coreset, performs one CPU XGBoost fit and evaluates the official external
+validation. It performs no optimization, cross-validation fits or feature selection.
+Use `--no-tracking` for an isolated local execution. Use `--promotion disabled|dry-run|apply`
+(see below). Both local execution and the VM1 job use the same entrypoint.
+
+`the fixed_model section of configs/feature_selection.yaml` contains the ordered 217 selected columns, the
+winning hyperparameters, the original 25 sampling columns, feature catalogue,
+feature settings and historical window boundaries. The boundaries describe
+historical feature context only. They do not execute cross-validation.
+`data/reference/airports.dat` is the airport/timezone snapshot whose SHA-256 was
+recorded by the original Colab preparation. Every run verifies that snapshot.
+
+The original `mature`, `take_rows`, `supplement` and `fit` implementations are
+shared in `src.models.coreset` and `src.models.factory`; the experimental Colab callers import those
+functions as well. Leverage bases, class quotas, weighted sampling, FoldData,
+encoding, the feature generator and metric accumulator remain shared. Replay uses
+the same visible-predecessor and interval rules as the production API. Optional
+training metadata carries labels separately from the named feature matrix.
+
+### Sampling and reproducibility
+
+Official train is [2022-01-01, 2023-07-01), validation is
+[2023-07-01, 2023-10-01), and reserved test is [2023-10-01, 2024-01-01).
+The historic final fold's initial incremental block is [2022-08-08, 2022-11-25),
+followed by [2022-11-25, 2023-02-15) and [2023-02-15, 2023-07-01).
+Earlier train rows provide the observation history. The initial block uses a
+rounded 5% budget. Extensions retain previously selected rows and add the budget
+needed to reach floor(eligible cumulative rows / 20), with original class quotas.
+TrS and V labels mature before 2023-02-15; the final extension matures before
+2023-07-01. All sampling boundaries are configurable in configs/config.yaml.
+
+Every execution uses a new output directory. Sampling persists positions,
+source-file identities and seed. Reports record official split hashes, the frozen
+configuration hash, source provenance, feature semantics and resource measures.
+This reproduces the methodology with a new sample. It does not assert identity
+with the historical initial sample or byte-identical GPU-trained weights.
+
+### Registry and deployment
+
+The candidate is registered as flight-delay-severity with alias staging and a
+verified selected configuration bundle. Promotion re-evaluates the resolved compatible selected configuration
+champion over the same validation snapshot and exact eligible positional rows and
+labels. The candidate must strictly beat both Dummy and that champion in Macro-F1.
+A tie retains champion. An unsupported incumbent stays active and requires a
+compatible evaluator before promotion. The incumbent alias is checked again
+before promotion. Workflow training concurrency serializes training jobs; MLflow
+aliases do not offer compare-and-swap against external concurrent writers.
+
+A successful promotion enables the VM2 job, which calls the installed
+`deploy_model.sh` with its existing smoke test and rollback. Installing a model
+requires a VM2 serving image compatible with this bundle and its dependencies.
+No test contacts the VM1 Registry. Tests use a fake client, or a temporary local SQLite
+registry for the end-to-end smoke and dry-run path.
+
+### Promotion modes, smoke profile and MLflow evidence
+
+`--promotion` selects how the rule is used. `disabled` registers staging only.
+`dry-run` re-evaluates the champion on the candidate's exact validation population.
+It records candidate, Dummy and champion Macro-F1 in `promotion/comparison.json`,
+and it never writes the `champion` alias. `apply` moves `champion` when the rule
+passes. `--no-promote` remains an alias of `disabled`. The CLI default stays `apply`.
+The VM1 workflow defaults to `dry-run`. It refuses `apply` outside `main`. Its VM2
+job runs only after an applied promotion on `main`. A dry-run or disabled job
+compares the champion alias before and after training and fails if it changed.
+
+`--profile smoke --smoke-days N` runs the same entrypoint and code path. It keeps
+only the first N days of each incremental sampling block and of validation. A smoke
+run logs to `<experiment>/smoke`, registers under the `smoke-test` alias and cannot
+apply promotion. Smoke metrics are pipeline evidence, not model-quality evidence.
+
+Each fixed run logs the following:
+
+- Parameters: XGBoost hyperparameters, seed, threads, feature widths, sampling method and boundaries, selection trial, and train/eligible rows.
+- Metrics: validation Macro-F1, accuracy, balanced accuracy, log loss, per-class precision/recall/F1/support and Dummy Macro-F1.
+- Stage metrics: `stage.<splits|sampling|engineering|fitting|bundle|evaluation|registry>.seconds` and `.rss_peak_bytes`, plus `total.*`. `total.cgroup_peak_bytes` is included when the container exposes it.
+- Tags: train, validation, population and split-manifest hashes, frozen-config hash, `coreset_sha256` over the persisted sample positions, git commit and the champion alias at start.
+- Artifacts: confusion matrix, classification report, the ordered 217 and 25 feature lists, config.yaml and feature_selection.yaml, sample indices, the report and the pyfunc model containing the verified bundle.
+
+After aliasing, the run loads `models:/<name>@<alias>` from the Registry and
+predicts 500 encoded training rows. It requires predictions and probabilities
+equal to the local bundle and stores `registry/verification.json`.
+
+### VM1 resources and completion evidence
+
+The workflow requires runner labels self-hosted, linux, vm1, Git LFS, Docker,
+Compose for VM2 deployment, and Python 3 for reading the result. It checks out
+LFS objects, mounts raw data read-only, writes processed data and output to a
+run-specific directory and runs as the runner UID. Configuration sets one CPU
+thread, a 2304 MiB container RAM limit with 1024 MiB of swap on top, a 512 MiB
+host reserve and a 256 MiB in-process reserve. The job refuses to train if
+available host memory cannot meet the RAM limit plus the host reserve, or if
+free swap is below the swap allowance. The smoke profile uses its own RAM limit,
+`smoke_container_memory_mb` (1536 MiB, under which the #43 smoke completed),
+so it can run while MLflow holds more memory; every other protection still
+applies. The RAM limit is what protects MLflow;
+swap only gives the training container headroom. The host sampler records
+available RAM, container memory and swap, and MLflow health every 15 seconds.
+VM1 has 4.9 GiB of RAM and 2 CPUs. MLflow uses 1.1 to 1.9 GiB, which leaves
+about 2.3 to 3.1 GiB available.
+
+The smoke profile completed within a 1536 MiB limit (1.28 GiB process peak).
+The full profile ran out of memory under that limit: the container held about
+1.2 GiB through feature engineering and was killed within seconds of fitting
+starting. Before loading the training matrix, `load_into_ram` compares the
+float32 matrix size and the in-process reserve with the host's available memory
+and the headroom under the container's cgroup v2 limit, whichever is smaller.
+A fit that does not fit therefore stops with a `MemoryError` that states the
+required size, instead of being killed without a message.
+
+With a 2304 MiB limit and no swap, the full profile passed that check but was
+killed again. The process still held about 1.3 GiB after feature engineering,
+reached the limit within a minute of fitting starting, and was killed after
+18 minutes at the limit. The 1024 MiB swap allowance covers that shortfall.
+Releasing the memory still held after feature engineering before fitting
+remains the lasting fix.
+
+Stage reports measure elapsed seconds and sampled Python-process peak RSS.
+The whole-run measure includes preparation, fitting and evaluation. It does not
+measure the Docker build or all cgroup memory. A VM1 acceptance execution must
+also record host/cgroup peak, image size, disk usage and MLflow health while the
+job runs. The historical GPU fit measured 101.9 seconds and 4.19 GiB process
+RSS, which does not predict VM1 CPU runtime.
+
+The full profile completed on VM1 in workflow run 48200466683 (commit 0545258,
+`promotion=dry-run`). MLflow run `5089bb600fe14641a6f557dae413d1e5` registered
+version 6 under `staging`. Validation Macro-F1 was 0.6287 over 1,738,087 flights,
+against 0.6277 for the champion (version 4) and 0.2900 for Dummy. The dry-run
+rule would promote it; the champion alias stayed on version 4.
+
+| Stage | Seconds | Process peak RSS |
+|---|---:|---:|
+| splits | 19 | 0.46 GiB |
+| sampling | 995 | 1.01 GiB |
+| engineering | 1,805 | 1.28 GiB |
+| fitting | 1,148 | 2.25 GiB |
+| bundle | 1 | 0.95 GiB |
+| evaluation | 924 | 1.43 GiB |
+| registry | 926 | 1.40 GiB |
+| total | 5,830 | 2.25 GiB |
+
+The container cgroup peak reached its 2304 MiB RAM limit during fitting, so
+the run depended on the swap allowance. MLflow stayed healthy throughout. The
+smoke profile completed earlier in run 48119587669 (version 5 under
+`smoke-test`, 383 seconds).
+
+An applied promotion and the VM2 installation have not been executed on the
+VMs: `apply` is accepted only on `main`, so they can run only after merge.
+
+## Issue #48 — continuous training on labelled rounds
+
+Continuous training retrains the frozen configuration of the fixed retraining on
+the champion's 2022-2023 data plus the labelled leaderboard rounds. The data
+choices, and how they were checked against champion version 4, are in
+[data decisions](data_decisions.md#continuous-training-on-labelled-rounds--issue-48).
+
+### Running it
+
+On VM 1, dispatch `training.yml` with `pipeline: continuous`, a `profile`
+(`smoke` or `full`) and a `promotion` mode (`dry-run` by default; `apply` only
+on `main`). A drift or degradation alert does not dispatch it yet; that waits
+for the alert rules (#47).
+
+1. The `export-rounds` job runs on VM 2, where the traffic log lives. It runs
+   `python -m src.data.rounds` from the checked-out code in the deployed serving
+   image, and hands `labelled_rounds.parquet` and its manifest to VM 1 as a
+   workflow artifact, kept for 7 days.
+2. The `train` job on VM 1 puts them in `data/rounds`, then runs
+   `dvc add data/rounds`, `dvc repro` and `dvc push --run-cache`, all inside the
+   training image. The DVC cache and the `vm1` remote live in
+   `continuous_training.dvc_host_dir` (`/home/mlops/dvc`), outside the cleaned
+   checkout.
+3. `python -m src.models.continuous register` registers the candidate and
+   applies the promotion rule. It runs outside DVC, because it writes to MLflow
+   and compares against whichever champion is current.
+
+Locally, with the rounds already exported to `data/rounds`, run the same three
+commands: `dvc add data/rounds`, `dvc repro` and
+`python -m src.models.continuous register --promotion dry-run`.
+
+### Stages
+
+Each stage of `dvc.yaml` is `python -m src.models.continuous <stage>`. DVC reruns
+only the stages whose code, data or parameters changed.
+
+| Stage | Output |
+|---|---|
+| `splits` | Official temporal splits, published to the fixed run `continuous` |
+| `months` | BTS months the round days read: their own and the previous one |
+| `context` | Those BTS months, copied from `data/raw` when verified, otherwise fetched as serving does |
+| `rounds` | Round flights matched to their BTS rows, split into training and held-out days (`rounds.json`) |
+| `base_sample` | The champion's 2022-2023 coreset, rebuilt with the fixed-retraining sampler |
+| `base_features` | The 217 frozen features of that coreset |
+| `rounds_sample` | Training-round flights added to the coreset (`coreset.strategy`) |
+| `rounds_features` | Their 217 features, with the round labels as targets |
+| `train` | One CPU XGBoost fit, frozen into a serving bundle; rates freeze at the held-out start |
+| `evaluate` | Candidate metrics on the held-out rounds (`holdout.json`, a DVC metric) |
+
+### Registry and promotion
+
+The candidate registers as `staging` (`smoke-test` for a smoke run) in the
+experiment `flight-delay/continuous-training`, through the same
+`register_fixed_candidate` as the fixed retraining. Promotion downloads the
+champion's bundle and scores it on the same held-out flights and labels. The
+candidate must strictly beat both Dummy and the champion in Macro-F1. Any bundle
+whose training cutoff is later than the held-out start is refused.
+
+Besides what a fixed run logs, the run records:
+
+- **Tags:** `training_strategy=continuous`, `dvc.lock_sha256`, `data.version`
+  (md5 of the rounds), `dvc.md5.*` for every stage dependency and output, and
+  the held-out start and end.
+- **Parameters:** rounds fraction, number of sampled and training-round
+  flights, and held-out days and flights.
+- **Artifacts:** `dvc/` (`dvc.lock`, `dvc.yaml`, `data/rounds.dvc`,
+  `dvc-versions.json`), `data/rounds.json`, `evaluation/holdout.json`, and
+  `sampling/base_samples` and `sampling/round_samples`.
+
+The model version carries `data_version`, `dvc_lock_sha256` and
+`smoke_request`: one held-out flight that `deploy_model.sh` sends to the API
+after installing the model.
+
+### Lineage, environment and recovery
+
+From a registered version, every input of the training it came from can be
+identified, as tags or artifacts of the version and its run:
+
+| What | Where |
+|---|---|
+| Code | `git.commit` and `git.branch` (run and version) |
+| BTS data | `dvc.md5.data/raw` and `dvc.md5.data/raw/manifest.json`, the Git LFS files the `splits` stage read |
+| Labelled rounds | `data.version` (md5 in `dvc.lock`), `data.rounds_sha256`, `dvc/rounds.dvc` |
+| Prepared data and coreset | `dvc.lock_sha256`, `dvc/dvc.lock`, `coreset_sha256`, `sampling/` (indices, seed, source files and order) |
+| Splits | `data.split_manifest_sha256`, `data.train_sha256` |
+| Configuration | `config/config.yaml` and `config/feature_selection.yaml` as the run used them, `config.frozen_sha256` |
+| Features and hyperparameters | `features/`, the run parameters, `seed` |
+| Environment | `docker.image`, `docker.image_digest`, `docker.image_id`, `docker.base_image` and `env.lock_sha256` (run and version) |
+| Deployment | `deployment.vm2` on the version: the serving image and time of each healthy deployment (`deploy_model.sh`) |
+
+**Training image.** On every run, on any branch, `training.yml` builds the
+image from the commit and pushes it to GHCR as
+`ghcr.io/<repository>-training:vm1-<commit>-<run id>` before training starts,
+with the commit and branch as OCI labels.
+It records the environment tags, including `docker.image_digest`, the
+registry digest that pulls this exact image. Only when the job ends does it
+remove the local copies from VM 1; the copy in GHCR stays. A failed push stops
+the run before training. As a second way back, `docker/Dockerfile.train` pins
+its base image by digest and installs `docker/requirements-training.lock` with
+`--require-hashes`, so the commit also rebuilds the environment. The
+`<commit>` tags that the CD workflow publishes on `main` are built on GitHub
+runners, so they are not the image a training run used.
+
+**Recovery.** `python -m src.models.restore` rebuilds a training's working
+copy from MLflow:
+
+```sh
+python -m src.models.restore --version 7 --target ../restore-v7 --pull
+# On VM 1, where the remote is a local folder:
+python -m src.models.restore --run-id <id> --target /tmp/restore \
+  --pull --remote-url /home/mlops/dvc/remote
+```
+
+1. It checks out `git.commit` into a new Git worktree.
+2. It replaces the configuration with the one the run logged, because the
+   smoke profile edits it inside the container.
+3. It puts back `dvc.lock` and `data/rounds.dvc`, and refuses a `dvc.lock` whose
+   sha256 differs from `dvc.lock_sha256`.
+4. With `--pull`, it fetches every input and output from the DVC remote into
+   the worktree's own empty cache and records `dvc status`.
+
+For a fixed run, which does not use DVC, it downloads the coreset indices and
+feature lists to `restored/`; the BTS data comes from Git LFS at the commit.
+`restore.json` lists what was recovered, what was verified, the
+`docker pull` command for the image's digest, and the `docker build` command
+that rebuilds it. Then `dvc repro` (continuous) or
+`python -m src.models.train --mode fixed` (fixed) retrains with the same
+inputs.
+
+**Keeping old versions.** Each run's `dvc.lock` is kept in MLflow, not in Git,
+so `dvc gc` cannot know which objects older runs need. Never run `dvc gc` on
+the `vm1` cache or remote. Objects are stored by content hash, so a later run
+never overwrites an earlier one.
+
+**Changing the pipeline.** A new dataset, split, sampling rule, feature,
+model, hyperparameter or retraining strategy goes in as a dependency,
+parameter or stage of `dvc.yaml`, and DVC reruns only what it affects. Runs
+already registered are unaffected: they are recovered from their own commit,
+`dvc.lock` and configuration. `tests/test_dvc_pipeline.py` checks in CI that
+the project's `dvc.yaml` forms a valid graph. On a small pipeline built the
+same way, it also checks that:
+
+- an unchanged pipeline reruns nothing;
+- a parameter change reruns only the stage that reads it;
+- new rounds rerun what depends on them;
+- `dvc push` stores the data;
+- `restore` recovers the data from an MLflow run, with an empty cache.
+
+### Evidence
+
+Tests: `tests/test_continuous.py` and `tests/test_rounds.py` run every stage on
+synthetic data, and run registration against a local SQLite MLflow, including a
+candidate bundle whose files are DVC cache links.
+
+**Smoke on the VMs, 11 December 2026.** Workflow run 48791907697 at commit
+`b63fe6e`, with `pipeline=continuous`, `profile=smoke`, `smoke_days=5` and
+`promotion=dry-run`. Every job step passed in 8 min 36 s: 2 min 08 s for the
+export on VM 2, and 5 min 46 s for `dvc add`, `dvc repro`, `dvc push` and
+registration on VM 1. The values below were read on VM 1 after the run, from
+the runner checkout, `/home/mlops/dvc` and the MLflow REST API.
+
+- **Rounds incorporated** (`rounds.json`). 457,000 received flights; none were
+  unmatched in BTS, none disagreed with BTS labels and none were duplicates.
+  - Training days: 1–5 February 2024, 87,848 flights; 4,391 were sampled into
+    the coreset (`incremental`, 5%).
+  - Held-out days: 23–27 February 2024, 60,581 flights.
+  - The smoke base coreset holds 13,680 rows.
+- **DVC versions the data.** `dvc.lock` records all 10 stages, and
+  `data/rounds.dvc` records the rounds folder. The cache and the `vm1` remote
+  each hold 168 objects (285 MB) after `dvc push --run-cache`.
+- **MLflow records the matching lock.** Run `ecf2e8d133d744928ac53b1a70b23bd3`
+  in `flight-delay/continuous-training/smoke` has these tags:
+  - `dvc.lock_sha256` = `60620ed0…2df2247`, the sha256 of the `dvc.lock` left
+    on VM 1;
+  - `data.version` = `a9467d78…3292ff`, the md5 that `dvc.lock` gives
+    `data/rounds/labelled_rounds.parquet`;
+  - 27 `dvc.md5.*` tags and `git.commit` = `b63fe6e`.
+
+  The `dvc/` artifacts hold `dvc.lock`, `dvc.yaml`, `rounds.dvc` and
+  `dvc-versions.json`. Model version 7 is `READY` under the `smoke-test` alias
+  and carries the same `data_version` and `dvc_lock_sha256`.
+- **Promotion on the held-out rounds (dry-run)**, on the same 60,581 flights
+  (`population_sha256` `a956c576…`):
+
+  | Model | Macro-F1 |
+  |---|---:|
+  | Candidate | 0.5948 |
+  | Champion v4 | 0.6246 |
+  | Control v6 | 0.6232 |
+  | Dummy | 0.3059 |
+
+  `promotion_would_pass=False`, as expected from a five-day smoke coreset.
+  `control.same_base_coreset=False`, because the smoke limits the base sample;
+  v6's coreset is `064b1fb0…`. The aliases after the run are `champion`=4,
+  `staging`=6 and `smoke-test`=7, so the champion is unchanged.
+
+Earlier smoke attempts failed and were fixed:
+
+| Commit | Fix |
+|---|---|
+| `8183429` | The DVC remote user goes in the URL, so the local URL override is valid |
+| `57ec204` | `USER` is passed to the container, whose uid has no passwd entry |
+| `458098b` | DVC-linked outputs are read from the repository path |
+| `b63fe6e` | The bundle is copied before MLflow saves the model |
+
+Failed run `1c37751962af…` is left in the smoke experiment; it registered no
+model version.
+
+**Smoke after the merge with `main`, 11 December 2026.** Workflow run
+48834692715 at commit `044f520`, with the same inputs, passed every step in
+14 min 18 s, including the image build and push. The values below were read
+from GHCR, VM 1 and the MLflow REST API after the run.
+
+- **Training image in GHCR.** Tag
+  `vm1-044f5208c89267bbdbe2433aae6db824e35d5dad-48834692715`, digest
+  `sha256:8ddef9e9…4b5fe1`. Its OCI labels name the branch
+  `feature/5.2-dvc-continuous-training`, the commit and the repository.
+- **Removed from VM 1.** No training image and no training container is left;
+  `/` has 4.5 GB free. The DVC cache and remote hold 286 MB each.
+- **Lineage in MLflow.** Run `8c1710900c994cb6b5a76075c21118ca` and model
+  version 8 carry `git.commit`, `git.branch`, `docker.image`,
+  `docker.image_digest` (the GHCR digest), `docker.image_id`,
+  `docker.base_image`, `env.lock_sha256`, `data.version` and
+  `dvc.lock_sha256`. The `dvc/` artifacts hold `dvc.lock` and `rounds.dvc`.
+- **Promotion (dry-run)** on the same 60,581 held-out flights: candidate
+  0.5948, champion v4 0.6246, control v6 0.6232, `promotion_would_pass=False`.
+  The aliases after the run are `champion`=4, `staging`=6 and `smoke-test`=8.
+
+
+## Experimental and operational pipelines
+
+Both pipelines enter through `python -m src.models.train --config configs/config.yaml`.
+Choose `--mode fixed` for the one-fit operational retraining. Choose
+`--mode experimental` for the original Colab sequence: preparation, baseline
+folds, progressive feature rankings, joint Optuna study and historical refits.
+An explicit subset can be resumed with `--stages prepare baseline ranking`,
+`--stages optimize`, or `--stages refit`. Stages must remain in that order.
+This mode does not update the production Registry. The VM1 workflow explicitly
+selects fixed and does not invoke experimental optimization.
+
+`training.experimental` defines the workspace and artifact paths. The original
+algorithms and settings remain in configs/experimental_optimization.yaml,
+configs/feature_selection.yaml and configs/sampling_features.json. The existing
+experimental entrypoints remain supported:
+
+| Stage | Shared implementation | Official stage |
+| --- | --- | --- |
+| Preparation and temporal baselines | models.experimental.temporal.prepare / TemporalExperiment | prepare / baseline |
+| Rankings and top-k evaluation | models.experimental.rankings.run_rankings | ranking |
+| Joint feature-window and hyperparameter search | models.experimental.study.run_joint_search | optimize |
+| Historical refits | models.experimental.study.run_refit | refit |
+
+The joint study preserves its original two development folds and remaining-fold
+assessment, TPE sampler, seeded search, reference checks and SQLite persistence.
+
+Both Optuna searches (temporal step 8 and the joint study) run through one loop,
+`src.models.experiments.optimize`. Their spaces are declared under `search_spaces` in
+configs/experimental_optimization.yaml: a dotted path into the candidate
+(`xgb.max_depth`, `k`, `windows`) maps to an `int`, `float` or `categorical`
+distribution, with optional `step` and `log`. A string bound such as
+`window_limit` is supplied by the caller. Each trial suggests the YAML families,
+evaluates the resulting candidate through `factory.fit_precomputed` and
+`evaluation.evaluate_precomputed`, and stores it as the `configuration` user
+attribute that refit reads. With the same seed, the YAML spaces reproduce the
+original hard-coded samples trial by trial (tests/test_training.py). Interrupted
+trials are marked failed and the study resumes from SQLite.
+Original notebooks LAIA_Progressive5.ipynb, LAIA_Optuna_Joint.ipynb and
+LAIA_Final_Refit.ipynb remain available. The original ZIP snapshots remain intact.
+
+Shared code lives in the existing modules: dataset for raw/calendar reads,
+replay and selection_dataset for feature generation, coreset for
+FoldData, incremental supplements, class quotas and leverage
+races, factory.fit_precomputed for estimator fitting, and evaluation for metrics.
+The operational profile uses frozen columns and one final fit. Experimental
+modules keep their original rankings, candidate search and temporal evaluation.
+
+Install requirements.txt for the experimental entrypoints, including Optuna.
+The original default configuration uses CUDA and needs a compatible GPU and NVML.
+CPU execution requires setting device: cpu in the experimental settings.
+The CPU training image intentionally provides the operational profile dependencies.
+Existing prepared caches must pass their original source/data/seed fingerprints;
+a changed source fingerprint can require a fresh experimental workspace.
+Preserved code and synthetic regression tests do not establish numerical equality
+with the full historical GPU study. That requires the complete data/caches and
+an independently authorized experimental execution.
+
+
+## Code organization and compatibility
+
+The project has one public training entrypoint, src.models.train. It imports
+each mode only when that mode runs:
+
+| Package | Contents | Used by |
+| --- | --- | --- |
+| `src/models` | dataset, coreset, factory, transformers, evaluation (metrics and resource sampling), artifacts, tracking | every mode |
+| `src/models` | experiments (temporal CV, ablations, staged A/B/C search, Optuna loop) | baseline, ablations, sequential, experimental |
+| `src/features` | history (entities, windows, categorical composition), generate (feature datasets and relations), selection_dataset (sampling datasets, global history), operations, flightsense, replay, temporal_audit | every mode and serving |
+| `src/models/experimental` | temporal (Colab preparation and baselines), rankings, study (Optuna joint study and refits) | experimental only |
+
+Fixed retraining never imports `src.models.experimental`; a test enforces it.
+No experimental algorithm was replaced. Tests compare the moved functions with
+the original Colab archives. One-off Colab studies (Top 25 CVTT comparisons,
+CoreTab coresets), the superseded feature-selection pilot and the completed
+Colab-to-MLflow import were removed on
+8 December 2026. They remain in git history before commit `b193ade`.
+
+Deployment and audit utilities are named by responsibility: sync_model_bundle,
+validate_feature_replay, audit_feature_availability and evaluate_model_months.
+Historical registry identifiers, source archive names and serialized Python
+module aliases are data in configs/config.yaml under mlflow.historical_import
+and compatibility. scripts.__init__ resolves legacy serialized class imports
+lazily. API environment aliases accept existing VM configuration and prefer the
+current PERIOD_*, BTS_ARCHIVE_DIR and FEATURE_CACHE_* names.
+
+The production Compose cache is feature-cache. Its physical volume defaults to
+the existing deployment volume and can be set with FEATURE_CACHE_VOLUME.
+New bundle installations use the bundles directory. Rollback restores the saved
+environment and the previous model pointer. Existing bundles are selected through
+PERIOD_MODEL_ROOT or the legacy environment alias recorded in configuration.
+New Optuna studies use study_name from configs/experimental_optimization.yaml.
+To resume a historical SQLite study, set that parameter to its recorded name.

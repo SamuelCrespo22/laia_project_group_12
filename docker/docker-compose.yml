@@ -11,16 +11,16 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MODEL_PATH: /app/models/model.joblib
       MODEL_VERSION: ${MODEL_VERSION:-local}
-      NODRIFT_MODEL_ROOT: ${NODRIFT_MODEL_ROOT:-}
-      NODRIFT_CLASSIFY: ${NODRIFT_CLASSIFY:-0}
-      NODRIFT_BTS_DIR: /app/bts
-      NODRIFT_CACHE_DIR: /app/cache/nodrift
-      NODRIFT_CACHE_MEMORY_BYTES: ${NODRIFT_CACHE_MEMORY_BYTES:-67108864}
-      NODRIFT_MAX_DAYS: ${NODRIFT_MAX_DAYS:-7}
+      PERIOD_MODEL_ROOT: ${PERIOD_MODEL_ROOT:-}
+      PERIOD_CLASSIFY: ${PERIOD_CLASSIFY:-0}
+      BTS_ARCHIVE_DIR: /app/bts
+      FEATURE_CACHE_DIR: /app/cache/features
+      FEATURE_CACHE_MEMORY_BYTES: ${FEATURE_CACHE_MEMORY_BYTES:-67108864}
+      PERIOD_MAX_DAYS: ${PERIOD_MAX_DAYS:-7}
     volumes:
       - ${SERVING_MODELS_HOST_DIR:-../models}:/app/models:ro
-      - ${NODRIFT_BTS_HOST_DIR:-../data/raw}:/app/bts
-      - nodrift-cache:/app/cache/nodrift
+      - ${BTS_ARCHIVE_HOST_DIR:-../data/raw}:/app/bts
+      - feature-cache:/app/cache/features
     depends_on:
       mlflow:
         condition: service_started
@@ -112,4 +112,4 @@ volumes:
   mlflow-data:
   prometheus-data:
   grafana-data:
-  nodrift-cache:
+  feature-cache:

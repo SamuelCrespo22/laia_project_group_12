@@ -28,7 +28,16 @@ logger = logging.getLogger("flight-delay-api")
 
 def serving_settings() -> dict:
     """Model location and identity. The environment overrides the configuration."""
-    config = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))["serving"]
+    project = yaml.safe_load(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+    config = project["serving"]
+    aliases = project.get("compatibility", {}).get("environment", {})
+
+    def environment(name, default=None):
+        value = os.environ.get(name)
+        if value is None and name in aliases:
+            value = os.environ.get(aliases[name])
+        return default if value is None else value
+
     if config["fallback_class"] not in CLASSES:
         raise RuntimeError(f"serving.fallback_class must be one of {CLASSES}")
     return {
@@ -38,6 +47,14 @@ def serving_settings() -> dict:
         "fallback_class": config["fallback_class"],
         "traffic_dir": Path(os.environ.get("TRAFFIC_DIR") or config["traffic_dir"]),
         "reports_dir": Path(os.environ.get("REPORTS_DIR") or config["reports_dir"]),
+        "period_classify": environment("PERIOD_CLASSIFY", "0") == "1",
+        "period_model_root": environment("PERIOD_MODEL_ROOT"),
+        "bts_archive": Path(environment("BTS_ARCHIVE_DIR", "/app/bts")),
+        "feature_cache": Path(environment("FEATURE_CACHE_DIR", "/app/cache/features")),
+        "feature_cache_bytes": int(
+            environment("FEATURE_CACHE_MEMORY_BYTES", str(64 * 1024**2))
+        ),
+        "max_period_days": int(environment("PERIOD_MAX_DAYS", "7")),
     }
 
 
@@ -60,19 +77,20 @@ async def lifespan(service: FastAPI):
     service.state.fallback_class = settings["fallback_class"]
     service.state.traffic = TrafficLog(settings["traffic_dir"])
     service.state.period = None
-    service.state.nodrift_classify = os.environ.get("NODRIFT_CLASSIFY", "0") == "1"
-    if model_root := os.environ.get("NODRIFT_MODEL_ROOT"):
+    service.state.period_classify = settings["period_classify"]
+    service.state.max_period_days = settings["max_period_days"]
+    if model_root := settings["period_model_root"]:
         from src.api.period import PeriodPredictor
 
         service.state.period = PeriodPredictor(
             Path(model_root),
-            Path(os.environ.get("NODRIFT_BTS_DIR", "/app/bts")),
-            Path(os.environ.get("NODRIFT_CACHE_DIR", "/app/cache/nodrift")),
-            int(os.environ.get("NODRIFT_CACHE_MEMORY_BYTES", str(64 * 1024**2))),
+            settings["bts_archive"],
+            settings["feature_cache"],
+            settings["feature_cache_bytes"],
         )
-    if service.state.nodrift_classify:
+    if service.state.period_classify:
         if service.state.period is None:
-            raise RuntimeError("NODRIFT_CLASSIFY=1 requires NODRIFT_MODEL_ROOT")
+            raise RuntimeError("PERIOD_CLASSIFY=1 requires PERIOD_MODEL_ROOT")
         service.state.model_name = os.environ.get("MODEL_NAME") or "laia-delay-severity"
         service.state.model_version = service.state.period.version
     metrics.set_model(service.state.model_name, service.state.model_version)
@@ -81,7 +99,7 @@ async def lifespan(service: FastAPI):
     try:
         yield
     finally:
-        service.state.nodrift_classify = False
+        service.state.period_classify = False
         service.state.period = None
 
 
@@ -124,16 +142,16 @@ def health_check():
 
 @app.post(
     "/predict-period",
-    summary="Replay baseline No-Drift over published BTS service dates",
+    summary="Replay baseline feature pipeline over published BTS service dates",
 )
 def predict_period(payload: PeriodRequest):
     predictor = getattr(app.state, "period", None)
     if predictor is None:
         raise HTTPException(
-            status_code=503, detail="No-Drift period prediction is disabled"
+            status_code=503, detail="feature pipeline period prediction is disabled"
         )
     span = (payload.end_date - payload.start_date).days + 1
-    maximum = int(os.environ.get("NODRIFT_MAX_DAYS", "7"))
+    maximum = app.state.max_period_days
     if not 1 <= span <= maximum or payload.start_date < predictor.start:
         raise HTTPException(
             status_code=400,
@@ -178,7 +196,7 @@ def classify_flights(
     started = time.perf_counter()
     received_at = utc_now()
     mode = normalize_mode(payload.mode)
-    if getattr(app.state, "nodrift_classify", False):
+    if getattr(app.state, "period_classify", False):
         result = app.state.period.classify(payload.instances, app.state.fallback_class)
     else:
         result = classify(app.state.model, payload.instances, app.state.fallback_class)

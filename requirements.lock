@@ -183,7 +183,9 @@ aiosignal==1.4.0 \
 alembic==1.20.1 \
     --hash=sha256:83490def1f723413db5096591f7609ac52544805be93849170088ed04f5a2e0b \
     --hash=sha256:9970712cfb81ea26c8658d378aaa5b8f6ff9146e5bb111d70497c164016cf598
-    # via mlflow
+    # via
+    #   mlflow
+    #   optuna
 amqp==5.4.2 \
     --hash=sha256:9362660c4a31150cf18e78cae2ce8aa1e929fc6c6739e69f6dd5dbea9c3edc82 \
     --hash=sha256:e6e756b15c89c86818b48a4947a424706238afbf67d457428d3269bc4590db9e
@@ -340,7 +342,9 @@ async-lru==2.5.0 \
 asyncssh==2.24.2 \
     --hash=sha256:2e580c8a03a39f1d0e02b29b9cfd0a26ef8f0fd1c262dc5305ecd0e9a80d7db8 \
     --hash=sha256:d55e313d66717a697d940f55adf5eeef7d740b4b7d177fe004212ee98e337bef
-    # via scmrepo
+    # via
+    #   scmrepo
+    #   sshfs
 atpublic==9.0.0 \
     --hash=sha256:449c3c4f0c74df79749d6fe225ba55e2a2fce34b303f0329211e4d6989ed6f6e \
     --hash=sha256:61ea62d8445d2aaa83b6dffaa3d90f99fcec10e16683ee9b13792cdcdafa0966
@@ -359,6 +363,52 @@ babel==2.19.0 \
     --hash=sha256:6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b \
     --hash=sha256:fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27
     # via jupyterlab-server
+bcrypt==5.1.0 \
+    --hash=sha256:05bc6d3286cead22e7d7dbeecf92b9ba083d491fb11da7ea65a3bab7ce6f76fa \
+    --hash=sha256:081f9caee97adbb235767434b2cb810538c15787eb787cca2b359e886f033491 \
+    --hash=sha256:088f061aa74280dae264c12aa4cc15fce2fd68cc5ffc140bc236cfbfbaf77951 \
+    --hash=sha256:124a9bdaad305f845432112ed085e97ade92e37903b3e6e2ed5588290034eec9 \
+    --hash=sha256:1257143a8f62de7662780e24ff4a982f21ac7eda32e55c534d18ceecb5054a7d \
+    --hash=sha256:14a693a7c6923afb74ace3a41e248bc4df472e89bd84008cd5e8f97f2bfd0138 \
+    --hash=sha256:236b3d3bfd6dba1ad0caacca18742db57b855a6c56c791c28ffe72f412b4fa2a \
+    --hash=sha256:2af663381d5f8846b05b05b375ec6f86f6d483990f4b902e95cf287ed86a8e77 \
+    --hash=sha256:2c192e4c1e740bd145e2bdec244ea1dfba243405c361abcfd7eaf15b2442f226 \
+    --hash=sha256:2cbd0443b01716ec6e4843a189cfad35de62d1085d199d34cc3b0edbe07a1fbb \
+    --hash=sha256:352350dfe9ac4923f45fadc50c5fe5563e000b3206bca722b7351fc97aaf472f \
+    --hash=sha256:3a6ec9d0f7252345a9eb48b6b635708171b26f20791d7ee7dc3ee958d3a3d3b0 \
+    --hash=sha256:4342a19d6587c247ebb5a7f51d10aa55c0c629b8d7eb73cf818feb217c96d0ac \
+    --hash=sha256:43958e9c22d2a89d100aa9c9554e78976cea1e80fe6f08a6d14553523242e6d0 \
+    --hash=sha256:47ce523a558766795d047deae0f217264620bd2a2ea267fad4253821dbfaf698 \
+    --hash=sha256:4f6ab4e0925b89f90e17a23ac0db458b878672b571de6f174a6071421a6907e5 \
+    --hash=sha256:516dda021fffcead050780c5cd1c80093b3ec8450f778bf897226238db444e97 \
+    --hash=sha256:540cfbf562d7adfc01e4902994c253903d833bdad492e6e09994994f653019ed \
+    --hash=sha256:6458880e768f574e4f19b54d45b748a2057060ec6133b2c766e01a1c0593a23c \
+    --hash=sha256:683440259772001f822fb7fe43c9f22a4ef40f044a018923dcd40b36a782f3af \
+    --hash=sha256:6af0425b0053453aa8adce6de4ececdb4f7fd42bbc0952c31ffed4267667f364 \
+    --hash=sha256:94536a823dcbd2656ff9f3b8453d4f393ac49e2634a4dade2c3e95e7bfc8cb79 \
+    --hash=sha256:94d3ea7f564708a9f8fe462efd4066c8373a111ee341f1a7ee292f37c7856fce \
+    --hash=sha256:9bc45445e51acaf2805a2c71cc0ed49197f81ad7198a2313b41d097e0740613d \
+    --hash=sha256:9cedd8db85d3d03ff0445798da4d29d31af67eb8ec993c378d43dcae994aff11 \
+    --hash=sha256:a8f74ea738f1a972397f3a073f8036f5ea8b1dc10f60feb1b9798576256bf7ae \
+    --hash=sha256:af2ca94022c194383f2ce348b865b263d9da264e410333126cb3967698f2b638 \
+    --hash=sha256:b19ba89098191de247dba905857c4cf7f1cbac85fe830aeb47d910b49d44a1a6 \
+    --hash=sha256:b33999b312607c3f6a2c3bc0433627ee2cc344963ae7cebc44b498a635179c27 \
+    --hash=sha256:b9c6d814b1996a97af85871c844cc09d9ad6263d4cb0dc0236689a0a5a8a981c \
+    --hash=sha256:ca3a9bbafb9481e6366c4e02f4614dfc9e2fc8fd05182c8f1c18fa0b7b54794a \
+    --hash=sha256:ce574cba34282a0df81c6310dcbf9cc6fe161f8b5620f6166590b15471bda4e4 \
+    --hash=sha256:d497c73675042f02e5efe964001a333f4a914a4dd5aede5917920d3bbfb9bfd9 \
+    --hash=sha256:d7501b1b5b95860bd457a7ece3d6fc2b4350d14d62f12ff5f93d12dc9dafca86 \
+    --hash=sha256:d9e79c79748f58817e1b74dcf9b6d838b6079e4b6a5065bb8a2dd8dcc4e62629 \
+    --hash=sha256:dad6c598951f44e0810aea4e858e220271dd86eed85f1835a39c6ed7214daa37 \
+    --hash=sha256:e19a36196219cd287af428f8ad7491314c52fae576587a67a990d9127751bfbd \
+    --hash=sha256:e81d3d5bf4609b108c6a47b4d0b673e009a3cb3d3262e2db3cf659ac26ed0fc5 \
+    --hash=sha256:f01707635525780669cd74d9e2dd0e0cd1c31c35bcf0bd6792852aad0da86ae2 \
+    --hash=sha256:f304b0d2fb3aa7db7ca10c8703197668e3686c51ddfd6df3a5bbe2072c3cebe4 \
+    --hash=sha256:fb7b3401321344a9516bca01054cb21c053df695ddd1dfe966e77368cf758242 \
+    --hash=sha256:fc53cd712d3146ad91d9977e279fc9c953f728b7945416e33f76df8a94d54910 \
+    --hash=sha256:fccf7eba8e03af36a77895b9e321aaadac745b5b265fd1a6c571ab1c584819fe \
+    --hash=sha256:ffa870f2f875386728501e8d3d3202c47bc99b8e6ce40f37adcb0e480db1cd37
+    # via asyncssh
 beautifulsoup4==4.15.0 \
     --hash=sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7 \
     --hash=sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9
@@ -744,10 +794,15 @@ colorama==0.4.6 \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
     # via
+    #   colorlog
     #   dvc
     #   ipython
     #   pytest
     #   tqdm
+colorlog==6.12.0 \
+    --hash=sha256:2a7924c1dadf18b22a0eb8b06d1c7b01d5341707ec1641eb6fcc4fde0c3e8e5f \
+    --hash=sha256:30d392604e9110045a2c2aeefc27d7a017abbab63f3a8aee594eac0801df784e
+    # via optuna
 comm==0.2.3 \
     --hash=sha256:2dc8048c10962d55d7ad693be1e7045d891b7ce8d999c97963a5e3e99c055971 \
     --hash=sha256:c615d91d75f7f04f095b30d1c1711babd43bdc6419c1be9886a85f2f4e489417
@@ -1161,7 +1216,9 @@ dulwich==1.2.22 \
 dvc==3.67.1 \
     --hash=sha256:0a941016a10ac8c99b5342e5a964c9bff29c191f7b3539ff3e04910d828f82ab \
     --hash=sha256:b1ea7d8d690a637adbcba74591555f811eed1ab96cc74d808dfd861669d030ed
-    # via -r requirements.txt
+    # via
+    #   -r requirements.txt
+    #   dvc-ssh
 dvc-data==3.18.3 \
     --hash=sha256:61c8085a7c5b5e3ecaa86d63c3f22dc7c951a5dc55bd0a1bb5afa15377a25b1a \
     --hash=sha256:ab459a033c07ad94ec23ad4e83c14c68b73e7291367629813e751f882b10b4f3
@@ -1180,6 +1237,10 @@ dvc-render==1.0.2 \
     --hash=sha256:40d1cd81760daf34b48fa8362b5002fcbe415e3cdbcf42369b6347d01497ffc0 \
     --hash=sha256:7e3e3cec1200fda41a99984190f14871f3cb878db7f94c853305056f69614ddb
     # via dvc
+dvc-ssh==4.3.0 \
+    --hash=sha256:3607f31195b95a60da3fce5aa5138cbc84f2e78e421ec7bdcfde310bf270f4e0 \
+    --hash=sha256:5cf1b2b18cb8c6d57cc6de0ee1048e9b81f996e191e354a1be27d4494b326f4d
+    # via -r requirements.txt
 dvc-studio-client==0.24.0 \
     --hash=sha256:5dea7cdeaf9871b1d4727d153aebd1a36f29ae73bb85e7cda3db6699e80bf5ff \
     --hash=sha256:b8dd58ec050bbc061e252160559304ceb044158409739c315fa80de78d242f7a
@@ -1457,6 +1518,7 @@ fsspec==2026.9.0 \
     #   dvc-http
     #   dvc-objects
     #   scmrepo
+    #   sshfs
 funcy==2.1 \
     --hash=sha256:290794186530c944f7e444d2e28b98f33a55685f2bfb9b7a61dac564decab8f8 \
     --hash=sha256:8979feb3de7120afd1d00e5a8eae810c1942e4bfbc91697151e9ee1e49f79284
@@ -2918,6 +2980,7 @@ numpy==1.26.4 \
     #   matplotlib
     #   mlflow
     #   numba
+    #   optuna
     #   pandas
     #   patsy
     #   pywavelets
@@ -2928,6 +2991,10 @@ numpy==1.26.4 \
     #   stumpy
     #   tsfresh
     #   xgboost
+nvidia-ml-py==13.620.70 \
+    --hash=sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb \
+    --hash=sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201
+    # via -r requirements.txt
 nvidia-nccl-cu12==2.32.7 ; sys_platform == 'linux' \
     --hash=sha256:814a4256857807a5031ef4929a02af8201ec9747ad2650f0ab09dc6852f719a9 \
     --hash=sha256:bd5afed3ab97da24cfa7986abf061f84cb651f507d6b46ab12a0518f45cf5a4b
@@ -2965,6 +3032,10 @@ opentelemetry-semantic-conventions==0.66b3 \
     --hash=sha256:4577d01d9310ac84eba75eee1a5d8ed8ba98c5381606b5eed8d463a095971fb1 \
     --hash=sha256:49efda5c92de23ea4e4b52307ec920eebbcab5b77a1b036321371f5a6f75f005
     # via opentelemetry-sdk
+optuna==4.9.0 \
+    --hash=sha256:b322e5cbdf1655fb84c37646c4a7a1f391de1b47806bbe222e015825d0a82b87 \
+    --hash=sha256:f52f3be6148654850c92a5860d398fd88ec6b2c84ab68d9c3d07dcff02e7afee
+    # via -r requirements.txt
 orjson==3.13.0 ; implementation_name == 'cpython' \
     --hash=sha256:0526a3456db67b264c6d661b5f090077f326b6cd074d0ef53a72763595dec5d7 \
     --hash=sha256:08bf722f923d2100bc5e5a5dcf72c656db557049c1bea26582fdd5dd9d5395a1 \
@@ -3048,6 +3119,7 @@ packaging==26.4 \
     #   mlflow-skinny
     #   mlflow-tracing
     #   nbconvert
+    #   optuna
     #   patsy
     #   pip-audit
     #   pip-requirements-parser
@@ -4113,6 +4185,7 @@ pyyaml==6.0.4 \
     #   jupyter-events
     #   mlflow-skinny
     #   omegaconf
+    #   optuna
     #   uvicorn
 pyzmq==27.3.0 \
     --hash=sha256:0228fe121f05a8b638ef218dde7508477a8c46200a588f71ce7143d85987cdd7 \
@@ -4612,6 +4685,7 @@ sqlalchemy==2.0.59 \
     #   -r requirements.txt
     #   alembic
     #   mlflow
+    #   optuna
 sqlparse==0.6.1 \
     --hash=sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f \
     --hash=sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7
@@ -4620,6 +4694,10 @@ sqltrie==0.12.0 \
     --hash=sha256:44a0989280a7ca6e70dabf6450a837c69827b682927f6bd223ce8ba9b3cb7e9c \
     --hash=sha256:5480decfe75a9f3260f43a52ca69b316122e507338658ad565c0c818aeb734e5
     # via dvc-data
+sshfs==2026.11.1 \
+    --hash=sha256:7f10dc95d5cd21e37a954152f81e251370610983ffb99cef580323c9e7834e34 \
+    --hash=sha256:eefaeebaea0168500ac8df6142270ca7e1d3eb9ccff3f22394b709311135eba7
+    # via dvc-ssh
 stack-data==0.6.3 \
     --hash=sha256:836a778de4fec4dcd1dcd89ed8abff8a221f58308462e1c4aa2a3cf30148f0b9 \
     --hash=sha256:d5558e0c25a4cb0853cddad3d77da9891a08cb85dd9f9f91b9f8cd66e511e695
@@ -4843,6 +4921,7 @@ tqdm==4.70.1 \
     #   dvc
     #   dvc-data
     #   fsspec
+    #   optuna
     #   scmrepo
     #   tsfresh
 traitlets==5.16.1 \

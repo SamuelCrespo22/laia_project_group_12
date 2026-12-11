@@ -4,7 +4,7 @@ import os
 import sys
 from types import SimpleNamespace
 
-from src.models.resources import measure
+from src.models.evaluation import measure
 
 
 def test_cpu_measures_rss_and_time():

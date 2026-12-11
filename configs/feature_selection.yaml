@@ -1,0 +1,4982 @@
+# FlightSense V2 Table III, applied to the LAIA multiclass target.
+xgboost:
+  max_depth: 11
+  eta: 0.2048
+  gamma: 2.1422
+  min_child_weight: 3
+  subsample: 0.8502
+  num_boost_round: 300
+proportions: [0.10, 0.25, 0.50, 0.75]
+relieff:
+  references_per_class: 128
+  candidates_per_class: 2048
+  neighbors: 10
+features:
+  # Replay assumes the matching tail is available at the departure cutoff.
+  # A timestamped assignment file takes precedence when supplied.
+  bts_tail_at_cutoff: true
+  # BTS gate event time is reconstructed; increase this if observations arrive late.
+  release_lag_minutes: 0
+  # The pilot O/CO pairs and the inputs required by relations are included
+  # automatically. These are the additional operational pairs.
+  history_entities:
+    O: [departure_delay, departure_delay_severity, departure_delayed, taxi_out, interdeparture_time]
+    D: [arrival_delay_severity, arrival_delayed, taxi_in, interarrival_time,
+        origin_diversity, origin_entropy, origin_hhi]
+    A_origin_from_airport: [time_since_last_operation]
+    C: [aircraft_diversity, aircraft_entropy, aircraft_hhi]
+    R: [actual_duration, actual_speed, total_taxi, estimated_airtime, delay_recovery_ratio]
+    RN: [flight_count]
+    S: [flight_count]
+    G: [additional_ground_time, diverted]
+    AV: [previous_departure_delay, previous_arrival_delay, scheduled_turnaround,
+         actual_turnaround, available_turnaround, turnaround_deviation,
+         aircraft_flight_sequence, aircraft_cumulative_distance,
+         aircraft_cumulative_airtime, aircraft_consecutive_delays]
+  history:
+    - resolution: 1h
+      windows: [6h, 24h]
+      calculators: {mean: null}
+    - resolution: 24h
+      windows: [24h]
+      calculators: {mean: null}
+
+# Fixed winner consumed by the official train entrypoint.
+fixed_model:
+  features:
+  - prev_arr_delay
+  - turnaround
+  - airline_delay_rate
+  - CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - global_arr_delay_count_day_to_date
+  - AV__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - day_of_year
+  - O__taxi_out__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__turnaround_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - aircraft_airport_familiarity__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CR__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean
+  - G__additional_ground_time__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__scheduled_speed__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CRS_ARR_TIME_sin
+  - R__delay_recovery_ratio__P1DT0H0M0S_P1DT0H0M0S__mean
+  - tail_daily_delay
+  - airport_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - route_delay_rate
+  - CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__taxi_out__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delayed__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CR__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+  - scheduled_speed
+  - R__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean
+  - departure_arrival_imbalance__P0DT6H0M0S_P0DT1H0M0S__mean
+  - global_arr_delay_std_previous_day
+  - carrier_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__actual_duration__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_reverse_traffic_ratio__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_origin_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__previous_arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__aircraft_cumulative_distance__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_reverse_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - aircraft_airport_familiarity__P1DT0H0M0S_P0DT1H0M0S__mean
+  - A_origin_from_airport__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - airport_global_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - R__total_taxi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__aircraft_cumulative_airtime__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__aircraft_cumulative_distance__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CD__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - R_reverse__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - global_arr_delay_count_previous_day
+  - D__taxi_in__P1DT0H0M0S_P0DT1H0M0S__mean
+  - CRS_DEP_TIME_sin
+  - global_arr_delay_std_last_6h
+  - carrier_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - aircraft_carrier_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__departure_delayed__P1DT0H0M0S_P0DT1H0M0S__mean
+  - CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_global_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_origin_market_share__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__distance__P1DT0H0M0S_P1DT0H0M0S__mean
+  - global_arr_delay_count_last_6h
+  - R__actual_speed__P1DT0H0M0S_P1DT0H0M0S__mean
+  - departure_arrival_imbalance__P1DT0H0M0S_P1DT0H0M0S__mean
+  - global_arr_delay_delayed_rate_day_to_date
+  - O__departure_delayed__P0DT6H0M0S_P0DT1H0M0S__mean
+  - G__additional_ground_time__P1DT0H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delay_severity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__taxi_in__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_market_share__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__available_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__origin_diversity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - C__aircraft_hhi__P1DT0H0M0S_P0DT1H0M0S__mean
+  - AV__scheduled_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__previous_departure_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - departure_arrival_imbalance__P1DT0H0M0S_P0DT1H0M0S__mean
+  - route_origin_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__estimated_airtime__P1DT0H0M0S_P1DT0H0M0S__mean
+  - relative_delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean
+  - carrier_origin_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_hhi__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - C__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CRS_DEP_TIME_cos
+  - carrier_route_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - DEST
+  - O__departure_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - A_origin_from_airport__time_since_last_operation__P1DT0H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delayed__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__carrier_entropy__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__interarrival_time__P1DT0H0M0S_P0DT1H0M0S__mean
+  - ORIGIN
+  - AV__actual_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean
+  - A_origin_from_airport__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__taxi_in__P1DT0H0M0S_P1DT0H0M0S__mean
+  - airport_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_origin_dependency__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delayed__P1DT0H0M0S_P1DT0H0M0S__mean
+  - origin_destination_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - route_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - global_arr_delay_std_day_to_date
+  - O__interdeparture_time__P1DT0H0M0S_P0DT1H0M0S__mean
+  - route_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CRS_ARR_TIME_cos
+  - G__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__departure_delayed__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CO__destination_hhi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - carrier_origin_dependency__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CRS_ELAPSED_TIME
+  - O__carrier_hhi__P0DT6H0M0S_P0DT1H0M0S__mean
+  - origin_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__carrier_hhi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__interdeparture_time__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CRS_ARR_TIME
+  - G__additional_ground_time__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CRS_DEP_TIME
+  - D__origin_hhi__P1DT0H0M0S_P0DT1H0M0S__mean
+  - CO__state_diversity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - carrier_origin_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_destination_traffic_share__P0DT6H0M0S_P0DT1H0M0S__mean
+  - global_arr_delay_mean_day_to_date
+  - O__departure_delay_severity__P1DT0H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_entropy__P1DT0H0M0S_P0DT1H0M0S__mean
+  - route_reverse_traffic_ratio__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__interarrival_time__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - AV__aircraft_cumulative_airtime__P0DT6H0M0S_P0DT1H0M0S__mean
+  - D__origin_hhi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CO__scheduled_duration__P1DT0H0M0S_P1DT0H0M0S__mean
+  - C__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__departure_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_dependency__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__departure_delay_severity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__origin_diversity__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__departure_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__carrier_hhi__P1DT0H0M0S_P0DT1H0M0S__mean
+  - CO__scheduled_speed__P0DT6H0M0S_P0DT1H0M0S__mean
+  - aircraft_carrier_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__distance__P1DT0H0M0S_P1DT0H0M0S__mean
+  - C__aircraft_diversity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - origin_destination_traffic_ratio__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_market_share__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_dependency__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__taxi_out__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_origin_market_share__P1DT0H0M0S_P0DT1H0M0S__mean
+  - origin_destination_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean
+  - global_arr_delay_delayed_rate_last_6h
+  - OP_UNIQUE_CARRIER
+  - carrier_route_dependency__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__scheduled_duration__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__scheduled_speed__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__scheduled_speed__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__actual_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__turnaround_deviation__P0DT6H0M0S_P0DT1H0M0S__mean
+  - route_reverse_traffic_ratio__P0DT6H0M0S_P0DT1H0M0S__mean
+  - A_origin_from_airport__time_since_last_operation__P0DT6H0M0S_P0DT1H0M0S__mean
+  - D__origin_entropy__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+  - route_origin_traffic_share__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CO__scheduled_duration__P1DT0H0M0S_P0DT1H0M0S__mean
+  - CO__scheduled_speed__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__scheduled_duration__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - C__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+  - AV__previous_departure_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - global_arr_delay_median_day_to_date
+  - D__interarrival_time__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__origin_diversity__P1DT0H0M0S_P0DT1H0M0S__mean
+  - AV__aircraft_consecutive_delays__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - R__delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__scheduled_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__scheduled_speed__P1DT0H0M0S_P0DT1H0M0S__mean
+  - C__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_entropy__P0DT6H0M0S_P0DT1H0M0S__mean
+  - tight_turnaround
+  - origin_destination_traffic_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - DISTANCE
+  - D__origin_entropy__P1DT0H0M0S_P0DT1H0M0S__mean
+  - route_destination_traffic_share__P1DT0H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_destination_dependency__P1DT0H0M0S_P0DT1H0M0S__mean
+  - aircraft_carrier_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__carrier_entropy__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__departure_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean
+  - AV__available_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean
+  - carrier_route_dependency__P0DT6H0M0S_P0DT1H0M0S__mean
+  - R__delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean
+  - aircraft_airport_familiarity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__arrival_delay_severity__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__service_hhi__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_origin_market_share__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__scheduled_duration__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__scheduled_duration__P0DT6H0M0S_P0DT1H0M0S__mean
+  - global_arr_delay_mean_last_6h
+  - CO__destination_entropy__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_diversity__P1DT0H0M0S_P0DT1H0M0S__mean
+  - carrier_route_market_share__P1DT0H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_entropy__P1DT0H0M0S_P1DT0H0M0S__mean
+  - carrier_destination_market_share__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_origin_traffic_share__P0DT6H0M0S_P0DT1H0M0S__mean
+  - C__aircraft_hhi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - route_origin_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - O__route_hhi__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__route_diversity__P1DT0H0M0S_P1DT0H0M0S__mean
+  - D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+  - carrier_origin_dependency__P1DT0H0M0S_P1DT0H0M0S__mean
+  fold: 2
+  parameters:
+    class_weight: balanced
+    k: 217
+    windows: 24h+6h+day_to_date+previous_day
+    xgb:
+      colsample_bytree: 0.7279466479046729
+      gamma: 2.4327946193272894
+      learning_rate: 0.011260495102871887
+      max_depth: 10
+      min_child_weight: 27.90722446036837
+      n_estimators: 876
+      reg_alpha: 0.002843942504333859
+      reg_lambda: 0.00013130078302854854
+      subsample: 0.7016766307209954
+  trial: 66
+  validation_macro_f1: 0.6198192176857165
+  feature_options:
+    bts_tail_at_cutoff: true
+    history:
+    - calculators:
+        mean: null
+      resolution: 1h
+      windows:
+      - 6h
+      - 24h
+    - calculators:
+        mean: null
+      resolution: 24h
+      windows:
+      - 24h
+    history_entities:
+      AV:
+      - previous_departure_delay
+      - previous_arrival_delay
+      - scheduled_turnaround
+      - actual_turnaround
+      - available_turnaround
+      - turnaround_deviation
+      - aircraft_flight_sequence
+      - aircraft_cumulative_distance
+      - aircraft_cumulative_airtime
+      - aircraft_consecutive_delays
+      A_origin_from_airport:
+      - time_since_last_operation
+      C:
+      - aircraft_diversity
+      - aircraft_entropy
+      - aircraft_hhi
+      D:
+      - arrival_delay_severity
+      - arrival_delayed
+      - taxi_in
+      - interarrival_time
+      - origin_diversity
+      - origin_entropy
+      - origin_hhi
+      G:
+      - additional_ground_time
+      - diverted
+      O:
+      - departure_delay
+      - departure_delay_severity
+      - departure_delayed
+      - taxi_out
+      - interdeparture_time
+      R:
+      - actual_duration
+      - actual_speed
+      - total_taxi
+      - estimated_airtime
+      - delay_recovery_ratio
+      RN:
+      - flight_count
+      S:
+      - flight_count
+    release_lag_minutes: 0
+  catalog:
+    engineered:
+      AVO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVO
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AVO__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVO
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AVO__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVO
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AVR__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVR
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AVR__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVR
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AVR__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AVR
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__actual_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - actual_turnaround
+        keys:
+        - TAIL_NUM
+        signal: actual_turnaround
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__actual_turnaround__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - actual_turnaround
+        keys:
+        - TAIL_NUM
+        signal: actual_turnaround
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__actual_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - actual_turnaround
+        keys:
+        - TAIL_NUM
+        signal: actual_turnaround
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__aircraft_consecutive_delays__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_consecutive_delays
+        keys:
+        - TAIL_NUM
+        signal: aircraft_consecutive_delays
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__aircraft_consecutive_delays__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_consecutive_delays
+        keys:
+        - TAIL_NUM
+        signal: aircraft_consecutive_delays
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__aircraft_consecutive_delays__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_consecutive_delays
+        keys:
+        - TAIL_NUM
+        signal: aircraft_consecutive_delays
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__aircraft_cumulative_airtime__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_airtime
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_airtime
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__aircraft_cumulative_airtime__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_airtime
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_airtime
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__aircraft_cumulative_airtime__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_airtime
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_airtime
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__aircraft_cumulative_distance__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_distance
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_distance
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__aircraft_cumulative_distance__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_distance
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_distance
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__aircraft_cumulative_distance__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_cumulative_distance
+        keys:
+        - TAIL_NUM
+        signal: aircraft_cumulative_distance
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__aircraft_flight_sequence__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_flight_sequence
+        keys:
+        - TAIL_NUM
+        signal: aircraft_flight_sequence
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__aircraft_flight_sequence__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_flight_sequence
+        keys:
+        - TAIL_NUM
+        signal: aircraft_flight_sequence
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__aircraft_flight_sequence__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - aircraft_flight_sequence
+        keys:
+        - TAIL_NUM
+        signal: aircraft_flight_sequence
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - TAIL_NUM
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - TAIL_NUM
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - TAIL_NUM
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__available_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - available_turnaround
+        keys:
+        - TAIL_NUM
+        signal: available_turnaround
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__available_turnaround__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - available_turnaround
+        keys:
+        - TAIL_NUM
+        signal: available_turnaround
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__available_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - available_turnaround
+        keys:
+        - TAIL_NUM
+        signal: available_turnaround
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs: []
+        keys:
+        - TAIL_NUM
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__previous_arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_arrival_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__previous_arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_arrival_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__previous_arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_arrival_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__previous_departure_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_departure_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_departure_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__previous_departure_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_departure_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_departure_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__previous_departure_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - previous_departure_delay
+        keys:
+        - TAIL_NUM
+        signal: previous_departure_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__scheduled_turnaround__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - scheduled_turnaround
+        keys:
+        - TAIL_NUM
+        signal: scheduled_turnaround
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__scheduled_turnaround__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - scheduled_turnaround
+        keys:
+        - TAIL_NUM
+        signal: scheduled_turnaround
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__scheduled_turnaround__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - scheduled_turnaround
+        keys:
+        - TAIL_NUM
+        signal: scheduled_turnaround
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      AV__turnaround_deviation__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - turnaround_deviation
+        keys:
+        - TAIL_NUM
+        signal: turnaround_deviation
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      AV__turnaround_deviation__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - turnaround_deviation
+        keys:
+        - TAIL_NUM
+        signal: turnaround_deviation
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      AV__turnaround_deviation__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: AV
+        family: history
+        inputs:
+        - turnaround_deviation
+        keys:
+        - TAIL_NUM
+        signal: turnaround_deviation
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      A_origin__departure_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: departure_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      A_origin__departure_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      A_origin__departure_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - airport
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      A_origin_from_airport__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - airport
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      A_origin_from_airport__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - airport
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      A_origin_from_airport__time_since_last_operation__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: operation_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - time_since_last_operation
+        keys:
+        - airport
+        signal: time_since_last_operation
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      A_origin_from_airport__time_since_last_operation__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: operation_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - time_since_last_operation
+        keys:
+        - airport
+        signal: time_since_last_operation
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      A_origin_from_airport__time_since_last_operation__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: operation_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_airport
+        family: history
+        inputs:
+        - time_since_last_operation
+        keys:
+        - airport
+        signal: time_since_last_operation
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      A_origin_from_dest__arrival_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_dest
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: arrival_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      A_origin_from_dest__arrival_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_dest
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: arrival_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      A_origin_from_dest__arrival_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: A_origin_from_dest
+        family: history
+        inputs: []
+        keys:
+        - airport
+        signal: arrival_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CD__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CD__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CD__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CD__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CD
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__airport_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__airport_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__airport_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__departure_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__departure_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__departure_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__destination_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__destination_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__destination_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__destination_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__destination_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__destination_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__destination_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__destination_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__destination_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__distance__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__distance__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__distance__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__route_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__route_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__route_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__route_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__route_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__route_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__route_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__route_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__route_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__scheduled_duration__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__scheduled_duration__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__scheduled_duration__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__scheduled_speed__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__scheduled_speed__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__scheduled_speed__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__service_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__service_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__service_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__service_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__service_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__service_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__service_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__service_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__service_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CO__state_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CO__state_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CO__state_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CO
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CRS_ARR_TIME_cos:
+        availability: scheduled inputs
+        family: individual
+      CRS_ARR_TIME_sin:
+        availability: scheduled inputs
+        family: individual
+      CRS_DEP_TIME_cos:
+        availability: scheduled inputs
+        family: individual
+      CRS_DEP_TIME_sin:
+        availability: scheduled inputs
+        family: individual
+      CR__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CR__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CR__cancelled__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CR__cancelled__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CR__cancelled__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CR__delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CR__delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CR__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CR__duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CR__duration_deviation__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CR__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      CR__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      CR__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      CR__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: CR
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      C__aircraft_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      C__aircraft_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      C__aircraft_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      C__aircraft_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      C__aircraft_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      C__aircraft_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      C__aircraft_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      C__aircraft_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      C__aircraft_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - TAIL_NUM
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: aircraft_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      C__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      C__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      C__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      C__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      C__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: C
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      DAY_OF_WEEK_cos:
+        availability: scheduled inputs
+        family: individual
+      DAY_OF_WEEK_sin:
+        availability: scheduled inputs
+        family: individual
+      D__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__arrival_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay_severity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__arrival_delay_severity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay_severity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__arrival_delay_severity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delay_severity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__arrival_delayed__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delayed
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__arrival_delayed__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delayed
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__arrival_delayed__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - DEST
+        signal: arrival_delayed
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs: []
+        keys:
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs: []
+        keys:
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs: []
+        keys:
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__interarrival_time__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - interarrival_time
+        keys:
+        - DEST
+        signal: interarrival_time
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__interarrival_time__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - interarrival_time
+        keys:
+        - DEST
+        signal: interarrival_time
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__interarrival_time__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: arrival_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - interarrival_time
+        keys:
+        - DEST
+        signal: interarrival_time
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__origin_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__origin_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__origin_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__origin_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__origin_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__origin_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__origin_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__origin_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__origin_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - ORIGIN
+        keys:
+        - DEST
+        signal: origin_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      D__taxi_in__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - TAXI_IN
+        keys:
+        - DEST
+        signal: taxi_in
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      D__taxi_in__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - TAXI_IN
+        keys:
+        - DEST
+        signal: taxi_in
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      D__taxi_in__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: D
+        family: history
+        inputs:
+        - TAXI_IN
+        keys:
+        - DEST
+        signal: taxi_in
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      G__additional_ground_time__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - TOTAL_ADD_GTIME
+        keys:
+        - global
+        signal: additional_ground_time
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      G__additional_ground_time__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - TOTAL_ADD_GTIME
+        keys:
+        - global
+        signal: additional_ground_time
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      G__additional_ground_time__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - TOTAL_ADD_GTIME
+        keys:
+        - global
+        signal: additional_ground_time
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - global
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      G__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - global
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      G__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - global
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      G__diverted__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - DIVERTED
+        keys:
+        - global
+        signal: diverted
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      G__diverted__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - DIVERTED
+        keys:
+        - global
+        signal: diverted
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      G__diverted__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: G
+        family: history
+        inputs:
+        - DIVERTED
+        keys:
+        - global
+        signal: diverted
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      MONTH_cos:
+        availability: scheduled inputs
+        family: individual
+      MONTH_sin:
+        availability: scheduled inputs
+        family: individual
+      O__airport_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__airport_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__airport_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: airport_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__carrier_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__carrier_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__carrier_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__carrier_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__carrier_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__carrier_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__carrier_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__carrier_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__carrier_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        keys:
+        - ORIGIN
+        signal: carrier_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__departure_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__departure_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__departure_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: departure_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__departure_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__departure_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__departure_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__departure_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay_severity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__departure_delay_severity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay_severity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__departure_delay_severity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delay_severity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__departure_delayed__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delayed
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__departure_delayed__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delayed
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__departure_delayed__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEP_DELAY
+        keys:
+        - ORIGIN
+        signal: departure_delayed
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__destination_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__destination_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__destination_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__destination_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__destination_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__destination_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__destination_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__destination_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__destination_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DEST
+        keys:
+        - ORIGIN
+        signal: destination_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__distance__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__distance__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__distance__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        keys:
+        - ORIGIN
+        signal: distance
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__interdeparture_time__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - interdeparture_time
+        keys:
+        - ORIGIN
+        signal: interdeparture_time
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__interdeparture_time__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - interdeparture_time
+        keys:
+        - ORIGIN
+        signal: interdeparture_time
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__interdeparture_time__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: departure_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - interdeparture_time
+        keys:
+        - ORIGIN
+        signal: interdeparture_time
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__route_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__route_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__route_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__route_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__route_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__route_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__route_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__route_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__route_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN
+        - DEST
+        keys:
+        - ORIGIN
+        signal: route_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__scheduled_duration__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__scheduled_duration__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__scheduled_duration__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_duration
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__scheduled_speed__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__scheduled_speed__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__scheduled_speed__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - DISTANCE
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        signal: scheduled_speed
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__service_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__service_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__service_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__service_entropy__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__service_entropy__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__service_entropy__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_entropy
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__service_hhi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__service_hhi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__service_hhi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        keys:
+        - ORIGIN
+        signal: service_hhi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__state_diversity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__state_diversity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__state_diversity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - ORIGIN_STATE_ABR
+        - DEST_STATE_ABR
+        keys:
+        - ORIGIN
+        signal: state_diversity
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      O__taxi_out__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        signal: taxi_out
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      O__taxi_out__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        signal: taxi_out
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      O__taxi_out__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: O
+        family: history
+        inputs:
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        signal: taxi_out
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      RN__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: RN
+        family: history
+        inputs: []
+        keys:
+        - route_start
+        - route_end
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      RN__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: RN
+        family: history
+        inputs: []
+        keys:
+        - route_start
+        - route_end
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      RN__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: RN
+        family: history
+        inputs: []
+        keys:
+        - route_start
+        - route_end
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__actual_duration__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_duration
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__actual_duration__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_duration
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__actual_duration__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_duration
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__actual_speed__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DISTANCE
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_speed
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__actual_speed__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DISTANCE
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_speed
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__actual_speed__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DISTANCE
+        - actual_duration
+        keys:
+        - ORIGIN
+        - DEST
+        signal: actual_speed
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__cancelled__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__cancelled__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__cancelled__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - CANCELLED
+        keys:
+        - ORIGIN
+        - DEST
+        signal: cancelled
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__delay_recovery_ratio__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery_ratio
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__delay_recovery_ratio__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery_ratio
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__delay_recovery_ratio__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - DEP_DELAY
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: delay_recovery_ratio
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__duration_deviation__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - CRS_ELAPSED_TIME
+        keys:
+        - ORIGIN
+        - DEST
+        signal: duration_deviation
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__estimated_airtime__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: estimated_airtime
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__estimated_airtime__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: estimated_airtime
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__estimated_airtime__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - actual_duration
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: estimated_airtime
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R__total_taxi__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: total_taxi
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R__total_taxi__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: total_taxi
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R__total_taxi__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R
+        family: history
+        inputs:
+        - TAXI_IN
+        - TAXI_OUT
+        keys:
+        - ORIGIN
+        - DEST
+        signal: total_taxi
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R_reverse__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R_reverse__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs:
+        - ARR_DELAY
+        keys:
+        - ORIGIN
+        - DEST
+        signal: arrival_delay
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      R_reverse__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      R_reverse__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      R_reverse__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: R_reverse
+        family: history
+        inputs: []
+        keys:
+        - ORIGIN
+        - DEST
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      S__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: S
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        signal: flight_count
+        window_and_resolution: P0DT6H0M0S_P0DT1H0M0S
+      S__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: S
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P0DT1H0M0S
+      S__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean:
+        availability: outcome_available
+        calculator: mean
+        clock: UTC
+        cutoff: prediction_at
+        entity: S
+        family: history
+        inputs: []
+        keys:
+        - OP_UNIQUE_CARRIER
+        - OP_CARRIER_FL_NUM
+        signal: flight_count
+        window_and_resolution: P1DT0H0M0S_P1DT0H0M0S
+      aircraft_airport_familiarity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AVO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - AV__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      aircraft_airport_familiarity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AVO__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - AV__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      aircraft_airport_familiarity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - AVO__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - AV__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      aircraft_carrier_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AV__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - C__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      aircraft_carrier_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AV__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      aircraft_carrier_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - AV__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - C__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      aircraft_route_familiarity__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AVR__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - AV__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      aircraft_route_familiarity__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - AVR__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - AV__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      aircraft_route_familiarity__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - AVR__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - AV__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      airport_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      airport_global_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin_from_airport__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      airport_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin_from_airport__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      carrier_destination_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_destination_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      carrier_destination_dependency__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_destination_dependency__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_destination_dependency__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      carrier_destination_market_share__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_destination_market_share__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_destination_market_share__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CD__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      carrier_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - C__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_global_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - C__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      carrier_origin_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - O__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_origin_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - O__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_origin_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - O__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      carrier_origin_dependency__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_origin_dependency__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_origin_dependency__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      carrier_origin_market_share__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - O__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_origin_market_share__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - O__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_origin_market_share__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CO__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - O__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      carrier_route_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_route_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      carrier_route_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      carrier_route_dependency__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_route_dependency__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_route_dependency__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - C__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      carrier_route_market_share__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_route_market_share__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      carrier_route_market_share__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      cross_state:
+        availability: scheduled inputs
+        family: individual
+      day_of_year:
+        availability: scheduled inputs
+        family: individual
+      departure_arrival_imbalance__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin__departure_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - A_origin_from_dest__arrival_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      departure_arrival_imbalance__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin__departure_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - A_origin_from_dest__arrival_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      departure_arrival_imbalance__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - A_origin__departure_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - A_origin_from_dest__arrival_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      origin_destination_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      origin_destination_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      origin_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - O__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      origin_destination_traffic_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      origin_destination_traffic_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      origin_destination_traffic_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      origin_destination_traffic_ratio__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      origin_destination_traffic_ratio__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      origin_destination_traffic_ratio__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - O__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      relative_cancellation_rate__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__cancelled__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R__cancelled__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_cancellation_rate__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__cancelled__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R__cancelled__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_cancellation_rate__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__cancelled__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R__cancelled__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      relative_delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R__delay_recovery__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R__delay_recovery__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R__delay_recovery__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      relative_duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R__duration_deviation__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_duration_deviation__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__duration_deviation__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R__duration_deviation__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      relative_duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - CR__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R__duration_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      route_destination_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_destination_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_destination_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      route_destination_traffic_share__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_destination_traffic_share__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_destination_traffic_share__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - D__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      route_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_global_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_global_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - G__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      route_origin_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - O__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_origin_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - O__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_origin_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - O__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      route_origin_traffic_share__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - O__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_origin_traffic_share__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - O__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_origin_traffic_share__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - O__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      route_reverse_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R_reverse__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_reverse_delay_difference__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R_reverse__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: difference
+      route_reverse_delay_difference__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: difference
+      route_reverse_traffic_ratio__P0DT6H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        - R_reverse__flight_count__P0DT6H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_reverse_traffic_ratio__P1DT0H0M0S_P0DT1H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        - R_reverse__flight_count__P1DT0H0M0S_P0DT1H0M0S__mean
+        operator: ratio
+      route_reverse_traffic_ratio__P1DT0H0M0S_P1DT0H0M0S__mean:
+        family: relation
+        inputs:
+        - R__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        - R_reverse__flight_count__P1DT0H0M0S_P1DT0H0M0S__mean
+        operator: ratio
+      same_market:
+        availability: scheduled inputs
+        family: individual
+      scheduled_speed:
+        availability: scheduled inputs
+        family: individual
+      weekend:
+        availability: scheduled inputs
+        family: individual
+    global_history:
+    - global_arr_delay_mean_previous_hour
+    - global_arr_delay_median_previous_hour
+    - global_arr_delay_std_previous_hour
+    - global_arr_delay_delayed_rate_previous_hour
+    - global_arr_delay_count_previous_hour
+    - global_arr_delay_mean_last_6h
+    - global_arr_delay_median_last_6h
+    - global_arr_delay_std_last_6h
+    - global_arr_delay_delayed_rate_last_6h
+    - global_arr_delay_count_last_6h
+    - global_arr_delay_mean_previous_day
+    - global_arr_delay_median_previous_day
+    - global_arr_delay_std_previous_day
+    - global_arr_delay_delayed_rate_previous_day
+    - global_arr_delay_count_previous_day
+    - global_arr_delay_mean_day_to_date
+    - global_arr_delay_median_day_to_date
+    - global_arr_delay_std_day_to_date
+    - global_arr_delay_delayed_rate_day_to_date
+    - global_arr_delay_count_day_to_date
+    original:
+    - MONTH
+    - DAY_OF_WEEK
+    - OP_UNIQUE_CARRIER
+    - ORIGIN
+    - DEST
+    - CRS_DEP_TIME
+    - DEP_TIME_BLK
+    - CRS_ARR_TIME
+    - ARR_TIME_BLK
+    - CRS_ELAPSED_TIME
+    - DISTANCE
+    - DISTANCE_GROUP
+    point_in_time:
+    - prev_arr_delay
+    - prev_was_delayed
+    - turnaround
+    - tight_turnaround
+    - is_first_flight
+    - tail_daily_delay
+    - dep_hour
+    - is_peak_hour
+    - is_early_morning
+    - flightsense_holiday
+    rotation:
+    - prev_arr_delay
+    - prev_was_delayed
+    - turnaround
+    - tight_turnaround
+    - is_first_flight
+    - tail_daily_delay
+  sampling_features:
+  - prev_arr_delay
+  - prev_was_delayed
+  - turnaround
+  - O__departure_delayed__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - O__taxi_out__P0DT6H0M0S_P0DT1H0M0S__mean
+  - tail_daily_delay
+  - D__taxi_in__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CO__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - A_origin_from_airport__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - route_delay_rate
+  - CR__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - scheduled_speed
+  - AV__turnaround_deviation__P1DT0H0M0S_P1DT0H0M0S__mean
+  - airport_global_delay_difference__P0DT6H0M0S_P0DT1H0M0S__mean
+  - DEST
+  - tight_turnaround
+  - ORIGIN
+  - R_reverse__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - CD__arrival_delay__P1DT0H0M0S_P1DT0H0M0S__mean
+  - R__delay_recovery_ratio__P1DT0H0M0S_P1DT0H0M0S__mean
+  - C__arrival_delay__P1DT0H0M0S_P0DT1H0M0S__mean
+  - O__departure_delay_severity__P0DT6H0M0S_P0DT1H0M0S__mean
+  - CD__arrival_delay__P0DT6H0M0S_P0DT1H0M0S__mean
+  - D__arrival_delayed__P0DT6H0M0S_P0DT1H0M0S__mean
+  history_folds:
+  - Te:
+    - '2022-05-19'
+    - '2022-10-01'
+    TrS:
+    - '2022-01-01'
+    - '2022-04-20'
+    V:
+    - '2022-04-21'
+    - '2022-05-18'
+  - Te:
+    - '2022-10-02'
+    - '2023-02-14'
+    TrS:
+    - '2022-01-01'
+    - '2022-08-07'
+    V:
+    - '2022-08-08'
+    - '2022-10-01'
+  - Te:
+    - '2023-02-15'
+    - '2023-06-30'
+    TrS:
+    - '2022-01-01'
+    - '2022-11-24'
+    V:
+    - '2022-11-25'
+    - '2023-02-14'
+  airports_sha256: 9387cdb38df5bd664da823f8ccb69fdd9b33a1888f5b7cca09c34a3cd9ff59f9

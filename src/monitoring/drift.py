@@ -20,8 +20,9 @@ decile bins, categorical ones over the training categories (rare ones pooled
 into ``<other>``, never seen ones into ``<unseen>``). A feature drifts when its
 PSI reaches ``psi_drift`` or more than ``max_unseen_share`` of its values are
 unseen; windows below their ``min_flights`` get no verdict. Only the input
-columns of the served model count for the verdict: the No-Drift bundle under
-``NODRIFT_MODEL_ROOT`` when ``NODRIFT_CLASSIFY=1``, otherwise ``MODEL_PATH``.
+columns of the served model count for the verdict: the bundle under
+``PERIOD_MODEL_ROOT`` when ``PERIOD_CLASSIFY=1``, otherwise ``MODEL_PATH``.
+The previous ``NODRIFT_*`` names are read as in the API.
 The other features are reported as context. The share of each predicted
 class per day is reported without a verdict. Only live traffic keeps its
 inputs. Live flights go through the model's contract parsing and feature
@@ -181,7 +182,7 @@ def model_features(path):
 
 
 def bundle_features(root):
-    """Input columns of the active No-Drift bundle, or None when they cannot be read."""
+    """Input columns of the active bundle, or None when they cannot be read."""
     try:
         pointer = json.loads((root / "current.json").read_text(encoding="utf-8"))
         manifest = root / pointer["directory"] / "manifest.json"
@@ -281,8 +282,16 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=Path("reports/drift"))
     model = os.environ.get("MODEL_PATH") or config["serving"]["model_path"]
     parser.add_argument("--model", type=Path, default=Path(model))
-    bundle = os.environ.get("NODRIFT_MODEL_ROOT")
-    if os.environ.get("NODRIFT_CLASSIFY") != "1" or not bundle:
+    aliases = config.get("compatibility", {}).get("environment", {})
+
+    def environment(name):
+        value = os.environ.get(name)
+        if value is None and name in aliases:
+            value = os.environ.get(aliases[name])
+        return value
+
+    bundle = environment("PERIOD_MODEL_ROOT")
+    if environment("PERIOD_CLASSIFY") != "1" or not bundle:
         bundle = None
     parser.add_argument("--bundle", type=Path, default=Path(bundle) if bundle else None)
     args = parser.parse_args(argv)

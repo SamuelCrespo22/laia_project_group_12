@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import psutil
 import pyarrow.dataset as pads
-import pyarrow.parquet as pq
 from joblib import cpu_count
 
 from src.data.preprocessor import (
@@ -27,12 +26,10 @@ from src.features.flightsense import (
     schedule_features,
     timed_flights,
 )
-from src.features.generate import generate_features
-from src.features.global_history import global_arrival_history
+from src.features.generate import RELATIONS, generate_features
 from src.features.history import LOCAL_SCHEDULE_SIGNALS, SIGNALS
-from src.features.relations import RELATIONS
 from src.models import artifacts
-from src.models.resources import measure
+from src.models.evaluation import measure
 from src.models.transformers import validate_scheduled_features
 
 METADATA = ("prediction_at", "outcome_available", TARGET_COLUMN)
@@ -71,38 +68,6 @@ def history_pairs(settings):
             f"Historical signals missing from selection catalogue: {missing}"
         )
     return pairs
-
-
-def stage_train(archive, period, output, batch_size=50000):
-    """Recreate only the published training partition using the LAIA split code."""
-    from scripts.create_temporal_splits import assign_batch
-
-    output = Path(output)
-    if output.exists():
-        return output
-    months = pd.period_range(
-        pd.Timestamp(period["start"]),
-        pd.Timestamp(period["end"]) - pd.Timedelta(days=1),
-        freq="M",
-    )
-    inputs = [
-        Path(archive) / f"flights_{month.strftime('%Y_%m')}.parquet" for month in months
-    ]
-    settings = {"date_column": "FL_DATE", "train": period}
-
-    def write(path):
-        with pq.ParquetWriter(
-            path, pq.ParquetFile(inputs[0]).schema_arrow, compression="zstd"
-        ) as writer:
-            for month in inputs:
-                for batch in pq.ParquetFile(month).iter_batches(batch_size=batch_size):
-                    writer.write_table(
-                        assign_batch(batch, settings, names=("train",))["train"]
-                    )
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    artifacts._atomic(output, write)
-    return output
 
 
 def _period_rows(dataset, start, end, columns=None):
@@ -443,3 +408,72 @@ def prepare_days(
             print(f"{stamp} · {len(frame):,} flights", flush=True)
         paths[day] = parquet
     return paths, current_catalog
+
+
+WINDOWS = ("previous_hour", "last_6h", "previous_day", "day_to_date")
+STATISTICS = ("mean", "median", "std", "delayed_rate", "count")
+GLOBAL_HISTORY = tuple(
+    f"global_arr_delay_{stat}_{window}" for window in WINDOWS for stat in STATISTICS
+)
+
+
+def global_arrival_history(cutoffs, observations, coverage_start):
+    """Use arrival availability times and half-open windows [start, end)."""
+    events = observations[["outcome_available", "ARR_DELAY"]].dropna()
+    events = events.loc[np.isfinite(events.ARR_DELAY)].rename(
+        columns={"outcome_available": "time", "ARR_DELAY": "delay"}
+    )
+    events = events.astype({"time": "datetime64[ns, UTC]", "delay": "float64"})
+    events["delayed"] = events.delay.ge(15).astype(float)
+    cutoffs = cutoffs.astype("datetime64[ns, UTC]")
+    query = pd.DatetimeIndex(cutoffs.dropna().unique()).sort_values()
+    results = pd.DataFrame(index=query)
+
+    for frequency, suffix in (("h", "previous_hour"), ("D", "previous_day")):
+        group = events.groupby(events.time.dt.floor(frequency))
+        stats = group.delay.agg(["mean", "median", "std", "count"])
+        stats["delayed_rate"] = group.delayed.mean()
+        starts = query.floor(frequency) - pd.Timedelta(1, unit=frequency)
+        values = stats.reindex(starts).set_axis(query)
+        values["count"] = values["count"].fillna(0)
+        for stat in STATISTICS:
+            results[f"global_arr_delay_{stat}_{suffix}"] = values[stat].where(
+                starts >= coverage_start
+            )
+
+    # Insert the query before all events at the same timestamp. This also
+    # gives expanding statistics a strict cutoff without copying each window.
+    timeline = pd.concat(
+        [pd.DataFrame({"time": query, "query": True}), events.assign(query=False)],
+        ignore_index=True,
+    )
+    timeline = timeline.sort_values(
+        ["time", "query"], ascending=[True, False]
+    ).reset_index(drop=True)
+    rolling = timeline.rolling("6h", on="time", closed="left", min_periods=0)
+    days = timeline.time.dt.floor("D")
+    expanding = timeline.groupby(days)[["delay", "delayed"]].expanding(min_periods=0)
+    for suffix, operation, starts in (
+        ("last_6h", rolling, query - pd.Timedelta(hours=6)),
+        ("day_to_date", expanding, query.floor("D")),
+    ):
+        stats = {
+            "mean": operation["delay"].mean(),
+            "median": operation["delay"].median(),
+            "std": operation["delay"].std(),
+            "delayed_rate": operation["delayed"].mean(),
+            "count": operation["delay"].count(),
+        }
+        for stat, values in stats.items():
+            if suffix == "day_to_date":
+                values = values.droplevel(0)
+            values = values.loc[timeline["query"]].set_axis(query)
+            results[f"global_arr_delay_{stat}_{suffix}"] = values.where(
+                starts >= coverage_start
+            )
+    return (
+        results.reindex(cutoffs)
+        .set_axis(cutoffs.index)
+        .loc[:, GLOBAL_HISTORY]
+        .astype("float32")
+    )

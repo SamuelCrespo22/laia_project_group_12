@@ -805,8 +805,8 @@ entrypoint and options:
 
 ```sh
 python -m src.models.train --config configs/config.yaml --mode fixed \
-  --profile smoke --smoke-days 5 --promotion dry-run --threads 1 \
-  --tuning optuna --trials 3
+  --profile smoke --smoke-days 1 --promotion dry-run --threads 1 \
+  --tuning optuna --trials 1
 ```
 
 Neither the notebook nor the workflow holds training logic. Both only prepare
@@ -876,7 +876,7 @@ docker run --rm -e MLFLOW_TRACKING_URI=http://<vm1>:5000 \
   -v "$PWD/data/raw:/app/data/raw:ro" -v "$PWD/runs/processed:/app/data/processed" \
   -v "$PWD/runs/models:/app/models" laia-training \
   python -m src.models.train --mode fixed --output-dir models/docker-smoke \
-  --profile smoke --smoke-days 5 --promotion dry-run --threads 1 --tuning optuna --trials 3
+  --profile smoke --smoke-days 1 --promotion dry-run --threads 1 --tuning optuna --trials 1
 ```
 
 ### Running in Colab

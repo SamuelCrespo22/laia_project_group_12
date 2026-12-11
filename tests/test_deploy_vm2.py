@@ -35,6 +35,12 @@ case "$1" in
         elif [[ "$*" == *"up -d"* ]]; then
             [[ ! -f "$STUB_DIR/compose_fails" ]]
         fi ;;
+    image)
+        if [[ "$2" == ls ]]; then
+            cat "$STUB_DIR/images" 2> /dev/null || true
+        elif [[ "$2" == rm ]]; then
+            [[ ! -f "$STUB_DIR/rm_fails" ]]
+        fi ;;
     inspect)
         if [[ "$tag" == "$(cat "$STUB_DIR/wrong_image" 2> /dev/null)" ]]; then
             tag=cccccccccccccccccccccccccccccccccccccccc
@@ -186,6 +192,30 @@ def test_successful_deployment(deployment):
     assert not state_file(deployment).exists()
 
 
+def test_successful_deployment_removes_older_images(deployment):
+    older = ["c" * 40, "d" * 40]
+    (deployment["stubs"] / "images").write_text(
+        "\n".join([NEW_TAG, OLD_TAG, *older, "<none>", "latest"]) + "\n"
+    )
+
+    result = run_deployment(deployment)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    removed = [call for call in calls(deployment) if call.startswith("docker image rm")]
+    assert removed == [f"docker image rm {IMAGE}:{tag}" for tag in older]
+
+
+def test_failed_image_removal_keeps_the_deployment(deployment):
+    (deployment["stubs"] / "images").write_text(f"{OLD_TAG}\n{'c' * 40}\n")
+    (deployment["stubs"] / "rm_fails").touch()
+
+    result = run_deployment(deployment)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert env_values(deployment)["IMAGE_TAG"] == NEW_TAG
+    assert "Could not remove old image" in result.stdout
+
+
 def test_rejects_a_tag_that_is_not_a_full_sha(deployment):
     result = run_deployment(deployment, "latest")
 
@@ -214,8 +244,10 @@ def test_pull_failure_leaves_the_api_alone(deployment):
 
 def test_unhealthy_api_triggers_rollback(deployment):
     (deployment["stubs"] / "unhealthy").write_text(NEW_TAG)
+    (deployment["stubs"] / "images").write_text(f"{'c' * 40}\n")
 
     assert_rolled_back(deployment, run_deployment(deployment))
+    assert not any(call.startswith("docker image rm") for call in calls(deployment))
 
 
 def test_wrong_running_image_triggers_rollback(deployment):

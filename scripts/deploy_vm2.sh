@@ -78,6 +78,20 @@ start() {
         { [[ "$(env_value PERIOD_CLASSIFY)" != 1 ]] || bash deploy_model.sh --verify-bundle; }
 }
 
+# Every deployment leaves its image on VM 2 and filled the disk. Keep the
+# running image and the one before it, for a manual rollback; GHCR keeps all.
+prune_images() {
+    local tag
+    docker image ls --format '{{.Tag}}' "$IMAGE" | while read -r tag; do
+        [[ "$tag" =~ ^[0-9a-f]{40}$ && "$tag" != "$1" && "$tag" != "$2" ]] || continue
+        if docker image rm "$IMAGE:$tag" > /dev/null < /dev/null; then
+            log "Removed old image $tag"
+        else
+            log "Could not remove old image $tag"
+        fi
+    done
+}
+
 # Runs on every exit. If the new image was configured but not confirmed,
 # whether by a failed check, an error or a cancelled job, restore the old one.
 rollback() {
@@ -169,3 +183,4 @@ active=0
 rm -f "$STATE_FILE"
 clear_config_backup
 log "Deployment succeeded: $TARGET"
+prune_images "$TARGET" "$PREVIOUS" || log "Could not list old images"

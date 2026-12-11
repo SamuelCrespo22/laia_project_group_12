@@ -25,7 +25,9 @@ def test_weeks_cover_validation_and_stop_before_test():
 
 def test_spread_days_keeps_count_per_block_across_the_block():
     days = pd.date_range("2022-08-08", "2023-07-01", inclusive="left")
-    bounds = list(map(pd.Timestamp, ["2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"]))
+    bounds = list(
+        map(pd.Timestamp, ["2022-08-08", "2022-11-25", "2023-02-15", "2023-07-01"])
+    )
     kept = spread_days(days, bounds, 4)
     assert len(kept) == 12
     assert kept[0] == pd.Timestamp("2022-08-08")
@@ -42,10 +44,24 @@ def test_policy_rules():
     assert not decide("static", 0, {**QUIET, "global_drifted": ["X"]}, 0.1, 0.9, LIMITS)
     assert decide("weekly", 0, QUIET, 0.6, 0.6, LIMITS)
     assert [decide("every_4_weeks", w, QUIET, 0.6, 0.6, LIMITS) for w in range(8)] == [
-        False, False, False, True, False, False, False, True]
-    assert decide("psi_global", 0, {**QUIET, "global_drifted": ["ORIGIN"]}, 0.6, 0.6, LIMITS)
-    assert not decide("psi_seasonal", 0, {**QUIET, "global_drifted": ["ORIGIN"]}, 0.6, 0.6, LIMITS)
-    assert decide("psi_seasonal", 0, {**QUIET, "seasonal_drifted": ["DEST"]}, 0.6, 0.6, LIMITS)
+        False,
+        False,
+        False,
+        True,
+        False,
+        False,
+        False,
+        True,
+    ]
+    assert decide(
+        "psi_global", 0, {**QUIET, "global_drifted": ["ORIGIN"]}, 0.6, 0.6, LIMITS
+    )
+    assert not decide(
+        "psi_seasonal", 0, {**QUIET, "global_drifted": ["ORIGIN"]}, 0.6, 0.6, LIMITS
+    )
+    assert decide(
+        "psi_seasonal", 0, {**QUIET, "seasonal_drifted": ["DEST"]}, 0.6, 0.6, LIMITS
+    )
     assert decide("label_shift", 0, {**QUIET, "label_psi": 0.3}, 0.6, 0.6, LIMITS)
     assert not decide("label_shift", 0, {**QUIET, "label_psi": None}, 0.6, 0.6, LIMITS)
     assert decide("performance", 0, QUIET, 0.49, 0.6, LIMITS)
@@ -55,10 +71,22 @@ def test_policy_rules():
         decide("other", 0, QUIET, 0.6, 0.6, LIMITS)
 
 
-BENCH = {"seconds": 60, "training_day": 3.0, "enrich_day": 1.0, "week_flight": 0.001,
-         "eligible_per_day": 17000, "fit_intercept": 5.0, "fit_per_row": 0.001}
-SETTINGS = {"budget_minutes": 60, "fraction": 0.005, "flights_per_week": 10000,
-            "days_per_block": "auto", "adjust_flights": True}
+BENCH = {
+    "seconds": 60,
+    "training_day": 3.0,
+    "enrich_day": 1.0,
+    "week_flight": 0.001,
+    "eligible_per_day": 17000,
+    "fit_intercept": 5.0,
+    "fit_per_row": 0.001,
+}
+SETTINGS = {
+    "budget_minutes": 60,
+    "fraction": 0.005,
+    "flights_per_week": 10000,
+    "days_per_block": "auto",
+    "adjust_flights": True,
+}
 
 
 def test_plan_takes_the_most_training_days_within_budget():

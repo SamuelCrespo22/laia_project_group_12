@@ -42,7 +42,6 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 import yaml
 from threadpoolctl import threadpool_limits
 
@@ -108,7 +107,11 @@ def spread_days(days, boundaries, count):
         if count is None or count >= len(block):
             kept.extend(block)
         else:
-            kept.extend(block[np.unique(np.linspace(0, len(block) - 1, count).round().astype(int))])
+            kept.extend(
+                block[
+                    np.unique(np.linspace(0, len(block) - 1, count).round().astype(int))
+                ]
+            )
     return pd.DatetimeIndex(kept)
 
 
@@ -152,7 +155,10 @@ def decide(policy, week, signals, macro_f1, reference_f1, limits):
     if policy == "psi_seasonal":
         return bool(signals["seasonal_drifted"])
     if policy == "label_shift":
-        return signals["label_psi"] is not None and signals["label_psi"] >= limits["label_psi"]
+        return (
+            signals["label_psi"] is not None
+            and signals["label_psi"] >= limits["label_psi"]
+        )
     if policy == "performance":
         return macro_f1 < reference_f1 - limits["degradation_margin"]
     raise ValueError(f"Unknown policy {policy}")
@@ -224,9 +230,9 @@ class Backtest:
         self.root = Path(self.s["workspace"])
         self.root.mkdir(parents=True, exist_ok=True)
         start, end = self.s["period"]["start"], self.s["period"]["end"]
-        if pd.Timestamp(start) < pd.Timestamp(split["validation"]["start"]) or pd.Timestamp(
-            end
-        ) > pd.Timestamp(split["test"]["start"]):
+        if pd.Timestamp(start) < pd.Timestamp(
+            split["validation"]["start"]
+        ) or pd.Timestamp(end) > pd.Timestamp(split["test"]["start"]):
             raise ValueError("The backtest must stay inside validation, before test")
         self.weeks = week_bounds(start, end)
         if self.s.get("max_weeks"):
@@ -269,7 +275,9 @@ class Backtest:
         )
 
     def training_days(self):
-        days = eligible_training_days(self.splits()["train"], self.settings["batch_size"])
+        days = eligible_training_days(
+            self.splits()["train"], self.settings["batch_size"]
+        )
         blocks = [
             int(((days >= a) & (days < b)).sum())
             for a, b in zip(self.boundaries, self.boundaries[1:])
@@ -355,7 +363,9 @@ class Backtest:
         original = self.frozen["catalog"]["original"]
         stages, train, previous = {}, [], []
         with measure("cpu") as stages["sampling"]:
-            for index, (start, end) in enumerate(zip(self.boundaries, self.boundaries[1:])):
+            for index, (start, end) in enumerate(
+                zip(self.boundaries, self.boundaries[1:])
+            ):
                 directory = out / "samples" / f"block-{index}"
                 directory.mkdir(parents=True)
                 paths = []
@@ -364,7 +374,9 @@ class Backtest:
                     path = directory / f"{day.date()}.parquet"
                     labelled_day(replay, day).to_parquet(path, index=False)
                     paths.append(path)
-                    progress(f"initial: block {index + 1}/3, day {number}/{len(block)} ({day.date()})")
+                    progress(
+                        f"initial: block {index + 1}/3, day {number}/{len(block)} ({day.date()})"
+                    )
                 # The production cutoffs (train.run_fixed / prepare_sample).
                 cutoff = self.boundaries[max(2, index + 1)].tz_localize("UTC")
                 previous_total = sum(len(mature(p, cutoff)) for p in previous)
@@ -395,8 +407,14 @@ class Backtest:
         model = out / "model"
         model.mkdir()
         _, digest, rows, _ = fit_bundle(
-            features, self.frozen, self.plan, self.settings, self.config_path,
-            self.airports, model, stages,
+            features,
+            self.frozen,
+            self.plan,
+            self.settings,
+            self.config_path,
+            self.airports,
+            model,
+            stages,
         )
         summary = {
             "days_per_block": plan["days_per_block"],
@@ -422,16 +440,25 @@ class Backtest:
             days = pd.date_range(start, end, inclusive="left")
             eligible = rows = 0
             with measure("cpu") as cost:
-                for day, count in zip(days, quotas(plan["flights_per_week"], len(days))):
+                for day, count in zip(
+                    days, quotas(plan["flights_per_week"], len(days))
+                ):
                     frame, flights = sampled_day(replay, day, count, self.s["seed"])
                     frame.to_parquet(directory / f"{day.date()}.parquet", index=False)
-                    progress(f"weeks: week {index + 1}/{len(self.weeks)}, {day.date()} ({len(frame)} flights)")
+                    progress(
+                        f"weeks: week {index + 1}/{len(self.weeks)}, {day.date()} ({len(frame)} flights)"
+                    )
                     eligible += flights
                     rows += len(frame)
             artifacts.write_json(
                 directory / "week.json",
-                {"start": str(start.date()), "end": str(end.date()),
-                 "eligible": eligible, "rows": rows, "replay": cost},
+                {
+                    "start": str(start.date()),
+                    "end": str(end.date()),
+                    "eligible": eligible,
+                    "rows": rows,
+                    "replay": cost,
+                },
             )
 
     def week_files(self, index):
@@ -469,7 +496,10 @@ class Backtest:
         """(key, bundle) of the model serving from week ``index``."""
         if index == 0:
             return "initial", self.root / "initial" / "model" / "bundle"
-        initial = [Path(p) for p in read_json(self.root / "initial" / "initial.json")["features"]]
+        initial = [
+            Path(p)
+            for p in read_json(self.root / "initial" / "initial.json")["features"]
+        ]
         files = sorted(
             [*initial, *(p for week in range(index) for p in self.addition(week))],
             key=lambda path: path.name,
@@ -482,7 +512,9 @@ class Backtest:
             "features": self.frozen["features"],
             "data": [artifacts.file_identity(p)["sha256"] for p in files],
         }
-        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:12]
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[
+            :12
+        ]
         directory = self.root / "models" / f"{cutoff}-{key}"
         if not (directory / "checkpoint.json").is_file():
             progress(f"run: fitting the retraining at cutoff {cutoff}")
@@ -491,13 +523,24 @@ class Backtest:
             plan = feature_plan({**self.train_period, "end": cutoff}, self.frozen)
             stages = {}
             _, digest, rows, _ = fit_bundle(
-                files, self.frozen, plan, self.settings, self.config_path,
-                self.airports, directory, stages,
+                files,
+                self.frozen,
+                plan,
+                self.settings,
+                self.config_path,
+                self.airports,
+                directory,
+                stages,
             )
             artifacts.write_json(
                 directory / "checkpoint.json",
-                {"key": key, "cutoff": cutoff, "rows": rows, "bundle_sha256": digest,
-                 "fit_seconds": stages["fitting"]["seconds"]},
+                {
+                    "key": key,
+                    "cutoff": cutoff,
+                    "rows": rows,
+                    "bundle_sha256": digest,
+                    "fit_seconds": stages["fitting"]["seconds"],
+                },
             )
         return f"{cutoff}-{key}", directory / "bundle"
 
@@ -505,7 +548,9 @@ class Backtest:
         if key == "initial":
             stages = read_json(self.root / "initial" / "initial.json")["stages"]
         else:
-            return read_json(self.root / "models" / key / "checkpoint.json")["fit_seconds"]
+            return read_json(self.root / "models" / key / "checkpoint.json")[
+                "fit_seconds"
+            ]
         return stages["fitting"]["seconds"]
 
     def score(self, key, bundle, index):
@@ -513,7 +558,10 @@ class Backtest:
         if path.is_file():
             return read_json(path)
         manifest = read_json(bundle / "manifest.json")
-        if pd.Timestamp(manifest["rate_freeze_at"]).tz_convert(None) > self.weeks[index][0]:
+        if (
+            pd.Timestamp(manifest["rate_freeze_at"]).tz_convert(None)
+            > self.weeks[index][0]
+        ):
             raise ValueError("A model cannot score a week before its cutoff")
         if key not in self.loaded:
             model = joblib.load(bundle / "model.joblib")
@@ -528,7 +576,9 @@ class Backtest:
             proba = model.predict_proba(transform.matrix(frame)).astype(np.float64)
             proba /= proba.sum(axis=1, keepdims=True)
             accumulator.update(
-                order[frame.delay_severity.to_numpy()], order[proba.argmax(axis=1)], proba
+                order[frame.delay_severity.to_numpy()],
+                order[proba.argmax(axis=1)],
+                proba,
             )
         result = accumulator.result()
         result["seconds"] = time.perf_counter() - tick
@@ -552,7 +602,10 @@ class Backtest:
         for name in checked:
             counts = Counter(frame[name].dropna().tolist())
             value, unseen = feature_psi(
-                name, counts, whole_train(name, frame, reference), reference,
+                name,
+                counts,
+                whole_train(name, frame, reference),
+                reference,
                 drift["min_category_share"],
             )
             global_psi[name] = value
@@ -561,10 +614,13 @@ class Backtest:
         labels = frame.assign(
             month=frame["MONTH"].astype(int),
             label=np.asarray(CLASSES)[frame["delay_severity"].to_numpy()],
-            ORIGIN="all", DEST="all", OP_UNIQUE_CARRIER="all",
+            ORIGIN="all",
+            DEST="all",
+            OP_UNIQUE_CARRIER="all",
         )
         shift = label_shift(
-            labels, reference.get("labels"),
+            labels,
+            reference.get("labels"),
             self.config["monitoring"]["performance"]["label_shift"],
         )
         whole = next(
@@ -576,7 +632,9 @@ class Backtest:
             "seasonal_psi_max": max(
                 v for n, v in seasonal["psi"].items() if n in checked
             ),
-            "seasonal_drifted": [n for n in (seasonal["drifted"] or []) if n in checked],
+            "seasonal_drifted": [
+                n for n in (seasonal["drifted"] or []) if n in checked
+            ],
             "label_psi": None if whole is None else whole["psi"],
         }
 
@@ -599,19 +657,23 @@ class Backtest:
                 used.add(key)
                 score = self.score(key, bundle, index)
                 reference = self.score(key, bundle, since)["macro_f1"]
-                trigger = decide(policy, index, signals[index], score["macro_f1"], reference, limits)
+                trigger = decide(
+                    policy, index, signals[index], score["macro_f1"], reference, limits
+                )
                 retrain = trigger and index + 1 < len(self.weeks)
-                weeks.append({
-                    "week": index,
-                    "start": str(self.weeks[index][0].date()),
-                    "model": key,
-                    "macro_f1": score["macro_f1"],
-                    "f1": {c: score["per_class"][c]["f1"] for c in CLASSES},
-                    "support": score["support"],
-                    "trigger": trigger,
-                    "retrain": retrain,
-                    **signals[index],
-                })
+                weeks.append(
+                    {
+                        "week": index,
+                        "start": str(self.weeks[index][0].date()),
+                        "model": key,
+                        "macro_f1": score["macro_f1"],
+                        "f1": {c: score["per_class"][c]["f1"] for c in CLASSES},
+                        "support": score["support"],
+                        "trigger": trigger,
+                        "retrain": retrain,
+                        **signals[index],
+                    }
+                )
                 if retrain:
                     serving = since = index + 1
             fits = sorted(used - {"initial"})
@@ -621,11 +683,15 @@ class Backtest:
                 "retrains": len(fits),
                 "fit_seconds": sum(self.fit_seconds(k) for k in fits),
                 "score_seconds": sum(
-                    read_json(self.root / "scores" / w["model"] / f"week-{w['week']:02d}.json")["seconds"]
+                    read_json(
+                        self.root / "scores" / w["model"] / f"week-{w['week']:02d}.json"
+                    )["seconds"]
                     for w in weeks
                 ),
             }
-        checkpoints = sorted(p.name for p in (self.root / "models").glob("*") if p.is_dir())
+        checkpoints = sorted(
+            p.name for p in (self.root / "models").glob("*") if p.is_dir()
+        )
         summary = {
             "policies": results,
             "limits": limits,
@@ -666,7 +732,8 @@ class Backtest:
             raise ValueError(f"{name} belongs to a production pipeline")
         summary = read_json(self.root / "results.json")
         mlflow.set_tracking_uri(
-            os.environ.get("MLFLOW_TRACKING_URI") or self.config["mlflow"]["tracking_uri"]
+            os.environ.get("MLFLOW_TRACKING_URI")
+            or self.config["mlflow"]["tracking_uri"]
         )
         mlflow.set_experiment(name)
         provenance = artifacts.provenance(self.config_path)
@@ -674,42 +741,60 @@ class Backtest:
         timings = read_json(timings_path) if timings_path.is_file() else {}
         initial = read_json(self.root / "initial" / "initial.json")
         with mlflow.start_run(run_name="retraining-backtest") as parent:
-            mlflow.set_tags({
-                "git.commit": str(provenance.get("git_commit") or provenance.get("commit")),
-                "config_sha256": artifacts.file_identity(self.config_file)["sha256"],
-                "frozen_sha256": artifacts.file_identity(
-                    self.config["training"]["fixed"]["winner_config"])["sha256"],
-                "purpose": "exploratory; no model registered",
-            })
-            mlflow.log_params({
-                "fraction": self.s["fraction"],
-                "days_per_block": summary["plan"]["days_per_block"],
-                "flights_per_week": summary["plan"]["flights_per_week"],
-                "weeks": len(summary["weeks"]),
-                "period": f"{summary['weeks'][0][0]}..{summary['weeks'][-1][1]}",
-                "policies": ",".join(summary["policies"]),
-                "seed": self.s["seed"],
-                "initial_rows": initial["rows"],
-                "budget_minutes": self.s["budget_minutes"],
-            })
-            mlflow.log_metrics({
-                "checkpoints": len(summary["checkpoints"]),
-                "fit_seconds_total": summary["fit_seconds_total"],
-                **{f"time.{k}_seconds": v for k, v in timings.items()},
-            })
-            for path in ("results.json", "benchmark.json", "timings.json", "initial/initial.json"):
+            mlflow.set_tags(
+                {
+                    "git.commit": str(
+                        provenance.get("git_commit") or provenance.get("commit")
+                    ),
+                    "config_sha256": artifacts.file_identity(self.config_file)[
+                        "sha256"
+                    ],
+                    "frozen_sha256": artifacts.file_identity(
+                        self.config["training"]["fixed"]["winner_config"]
+                    )["sha256"],
+                    "purpose": "exploratory; no model registered",
+                }
+            )
+            mlflow.log_params(
+                {
+                    "fraction": self.s["fraction"],
+                    "days_per_block": summary["plan"]["days_per_block"],
+                    "flights_per_week": summary["plan"]["flights_per_week"],
+                    "weeks": len(summary["weeks"]),
+                    "period": f"{summary['weeks'][0][0]}..{summary['weeks'][-1][1]}",
+                    "policies": ",".join(summary["policies"]),
+                    "seed": self.s["seed"],
+                    "initial_rows": initial["rows"],
+                    "budget_minutes": self.s["budget_minutes"],
+                }
+            )
+            mlflow.log_metrics(
+                {
+                    "checkpoints": len(summary["checkpoints"]),
+                    "fit_seconds_total": summary["fit_seconds_total"],
+                    **{f"time.{k}_seconds": v for k, v in timings.items()},
+                }
+            )
+            for path in (
+                "results.json",
+                "benchmark.json",
+                "timings.json",
+                "initial/initial.json",
+            ):
                 if (self.root / path).is_file():
                     mlflow.log_artifact(str(self.root / path))
             mlflow.log_artifacts(str(self.root / "plots"), "plots")
             for policy, result in summary["policies"].items():
                 with mlflow.start_run(run_name=policy, nested=True):
                     mlflow.set_tag("policy", policy)
-                    mlflow.log_metrics({
-                        "mean_macro_f1": result["mean_macro_f1"],
-                        "retrains": result["retrains"],
-                        "fit_seconds": result["fit_seconds"],
-                        "score_seconds": result["score_seconds"],
-                    })
+                    mlflow.log_metrics(
+                        {
+                            "mean_macro_f1": result["mean_macro_f1"],
+                            "retrains": result["retrains"],
+                            "fit_seconds": result["fit_seconds"],
+                            "score_seconds": result["score_seconds"],
+                        }
+                    )
                     for week in result["weeks"]:
                         step = week["week"]
                         metrics = {
@@ -741,8 +826,13 @@ def plots(summary, directory):
         f1 = [w["macro_f1"] for w in result["weeks"]]
         (line,) = ax.plot(weeks, f1, marker="o", markersize=3, label=policy)
         retrained = [i for i, w in enumerate(result["weeks"]) if w["retrain"]]
-        ax.scatter([weeks[i] for i in retrained], [f1[i] for i in retrained],
-                   marker="^", s=60, color=line.get_color())
+        ax.scatter(
+            [weeks[i] for i in retrained],
+            [f1[i] for i in retrained],
+            marker="^",
+            s=60,
+            color=line.get_color(),
+        )
     ax.set_ylabel("Macro-F1 of the week")
     ax.set_title("Weekly Macro-F1 per policy (triangle: retraining after that week)")
     ax.legend(fontsize=8, ncol=2)
@@ -764,9 +854,18 @@ def plots(summary, directory):
 
     fig, ax = plt.subplots(figsize=(7, 5))
     for policy, result in policies.items():
-        ax.scatter(result["retrains"], result["mean_macro_f1"], s=40 + result["fit_seconds"] / 5)
-        ax.annotate(policy, (result["retrains"], result["mean_macro_f1"]),
-                    textcoords="offset points", xytext=(5, 5), fontsize=8)
+        ax.scatter(
+            result["retrains"],
+            result["mean_macro_f1"],
+            s=40 + result["fit_seconds"] / 5,
+        )
+        ax.annotate(
+            policy,
+            (result["retrains"], result["mean_macro_f1"]),
+            textcoords="offset points",
+            xytext=(5, 5),
+            fontsize=8,
+        )
     ax.set_xlabel("Retrainings")
     ax.set_ylabel("Mean weekly Macro-F1")
     ax.set_title("Quality against cost (marker size: fit seconds)")
@@ -778,11 +877,26 @@ def plots(summary, directory):
     limits = summary["limits"]
     fig, ax = plt.subplots(figsize=(11, 4))
     ax.plot(weeks, [w["global_psi_max"] for w in first], label="max PSI, whole train")
-    ax.plot(weeks, [w["seasonal_psi_max"] for w in first], label="max PSI, same month and weekday")
-    ax.plot(weeks, [w["label_psi"] if w["label_psi"] is not None else math.nan for w in first],
-            label="label PSI")
-    ax.axhline(0.25, color="grey", linestyle="--", linewidth=1, label="drift limit 0.25")
-    ax.axhline(limits["label_psi"], color="black", linestyle=":", linewidth=1, label="label limit")
+    ax.plot(
+        weeks,
+        [w["seasonal_psi_max"] for w in first],
+        label="max PSI, same month and weekday",
+    )
+    ax.plot(
+        weeks,
+        [w["label_psi"] if w["label_psi"] is not None else math.nan for w in first],
+        label="label PSI",
+    )
+    ax.axhline(
+        0.25, color="grey", linestyle="--", linewidth=1, label="drift limit 0.25"
+    )
+    ax.axhline(
+        limits["label_psi"],
+        color="black",
+        linestyle=":",
+        linewidth=1,
+        label="label limit",
+    )
     ax.set_title("Weekly drift signals (same for every policy)")
     ax.legend(fontsize=8)
     fig.autofmt_xdate()
@@ -793,12 +907,18 @@ def plots(summary, directory):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("stage", choices=["benchmark", "initial", "weeks", "run", "all", "log"])
+    parser.add_argument(
+        "stage", choices=["benchmark", "initial", "weeks", "run", "all", "log"]
+    )
     parser.add_argument("--config", default="configs/retraining_backtest.yaml")
     parser.add_argument("--workspace", help="Override the workspace (smoke runs)")
-    parser.add_argument("--days-per-block", type=int, help="Fix the training days per block")
+    parser.add_argument(
+        "--days-per-block", type=int, help="Fix the training days per block"
+    )
     parser.add_argument("--flights-per-week", type=int, help="Fix the flights per week")
-    parser.add_argument("--max-weeks", type=int, help="Only the first weeks (smoke runs)")
+    parser.add_argument(
+        "--max-weeks", type=int, help="Only the first weeks (smoke runs)"
+    )
     args = parser.parse_args(argv)
     overrides = {}
     if args.workspace:
@@ -810,7 +930,9 @@ def main(argv=None):
     if args.max_weeks:
         overrides["max_weeks"] = args.max_weeks
     backtest = Backtest(args.config, overrides)
-    stage = {"weeks": backtest.build_weeks}.get(args.stage) or getattr(backtest, args.stage)
+    stage = {"weeks": backtest.build_weeks}.get(args.stage) or getattr(
+        backtest, args.stage
+    )
     with threadpool_limits(limits=backtest.threads):
         result = stage()
     if isinstance(result, dict) and args.stage != "run":

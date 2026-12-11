@@ -109,6 +109,18 @@ jobs:
             -v "$PWD/docker/monitoring:/etc/monitoring:ro" \
             prom/prometheus:v3.1.0 check config /etc/monitoring/prometheus.yml
 
+      - name: Test alert rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/docker/monitoring:/etc/monitoring:ro" -w /etc/monitoring \
+            prom/prometheus:v3.1.0 test rules alert_rules_test.yml
+
+      - name: Validate Alertmanager configuration
+        run: |
+          docker run --rm --entrypoint amtool \
+            -v "$PWD/docker/monitoring:/etc/monitoring:ro" \
+            prom/alertmanager:v0.28.1 check-config /etc/monitoring/alertmanager.yml
+
       - name: Build Serving image
         run: |
           docker build \

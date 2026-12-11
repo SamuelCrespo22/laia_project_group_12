@@ -204,8 +204,9 @@ traffic with it (`monitoring.drift` in the config).
   A day crossed 0.25 once in 184 (departure blocks, 0.252, a holiday
   schedule). A round crossed it in 0.1% (validation) and 0.65% (test) of
   rounds, under one false alarm every three days at 48 rounds a day, and never
-  on the same feature in three consecutive rounds: the alert rules (#47)
-  should require that persistence. The carrier mix sits at warning level
+  on the same feature in three consecutive rounds, so round-level drift is
+  shown on the dashboard and only the day level raises an alert (see
+  Alerting). The carrier mix sits at warning level
   throughout: a real change in airline shares after June 2023 (for these
   months the same-calendar reference is only 2022, hence higher than against
   the whole split), which retraining on newer data would absorb.
@@ -263,6 +264,33 @@ reference), by PSI.
   the other way (14% severe against 6%): regional weather. Republic (`YX`,
   96% vs 82% on time, 0.23) is the most shifted airline and was already more
   punctual in the second half of 2023 (88% vs 83%): a lasting change.
+
+## Alerting (#47)
+
+Prometheus evaluates `docker/monitoring/alert_rules.yml` and sends firing and
+resolved alerts to Alertmanager, which posts `critical` and `warning` alerts to
+the team's Discord channel. `info` alerts are only shown in Prometheus
+(`/alerts`) and Grafana. `promtool test rules` checks every rule in CI
+(`alert_rules_test.yml`).
+
+The leaderboard sends about two live requests an hour, so rate-based rules use
+one-hour windows and need no minimum number of requests. The limits below were
+checked against VM 2's Prometheus history from 4 to 11 December 2026.
+
+| Alert | Fires when | Severity | Why this limit |
+| :--- | :--- | :--- | :--- |
+| `FlightDelayAPIDown` | Prometheus cannot scrape the API for 2 minutes | critical | Every round sent while the API is down is lost |
+| `FlightDelayServerErrors` | `/classify` or `/labels` returned a 5xx in the last hour, the first one included | critical | No 5xx in the last day; a failed `/classify` costs a round |
+| `FlightDelaySlowInference` | p95 of live batch inference above 10 s over one hour | warning | A third of the leaderboard's 30 s limit. Live p95 is under 1 s, but reached 19–30 s in 7 of 139 hours |
+| `FlightDelayHighFallbackRate` | More than 10% of a mode's flights got the fallback class in one hour, with at least 100 flights | warning | Live is at 0.03%. Judged per mode, because sandbox rounds test malformed input on purpose |
+| `FlightDelayInputDrift` | An input feature of the served model passed PSI 0.25 on the last complete day, with at least 2,000 flights | warning | The day level crossed 0.25 once in 184 calibration days; round-level drift (0.1–0.65% of rounds) stays on the dashboard |
+| `FlightDelayMacroF1Drop` | Macro F1 of the last labelled day is more than 0.10 below the overall score, with at least 100 labelled flights | warning | Live daily Macro F1 ranged from 0.26 to 0.39 in the first week of February |
+| `FlightDelayDegradedSubgroup` | At least one airline or origin airport is degraded (see Label shift) | info | 4–7 airports are flagged in every hour of the week, so a notification would always be on |
+| `FlightDelayReportStale` | A drift or performance report is more than 2 hours old | warning | The jobs run hourly; one late run is tolerated |
+| `FlightDelayReportMissing` | No live drift or performance report for 2 hours | warning | Without reports, the model alerts above are silent |
+
+Drift, Macro F1 and subgroup alerts require a report less than 2 hours old,
+so a stopped job raises only the stale-report alert.
 
 ## Known gaps
 

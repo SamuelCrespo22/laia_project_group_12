@@ -1,0 +1,52 @@
+# Backtest of retraining policies (exploratory, not production).
+#
+#   python -m src.models.experimental.retraining_backtest all   # benchmark, initial, weeks, run
+#   python -m src.models.experimental.retraining_backtest log   # to the VM 1 MLflow
+#
+# In Colab: notebooks/retraining_backtest_colab.ipynb.
+#
+# The pipeline is the fixed one (configs/config.yaml, training.fixed): the 217
+# frozen features and hyperparameters of configs/feature_selection.yaml, the
+# Leverage sampler (coreset.supplement), enrich_sample and fit_bundle. The
+# drift and label-shift rules and limits are the monitoring ones
+# (monitoring.drift, monitoring.performance). Nothing is registered: the
+# champion and every alias stay where they are. The test split
+# (2023-10-01 onwards) is never read.
+retraining_backtest:
+  experiment_name: flight-delay/retraining-backtest
+  workspace: data/interim/retraining-backtest
+  pipeline_config: configs/config.yaml
+  seed: 42
+  # Replayed weeks: the official validation split, in 7-day weeks (the last
+  # one takes the remaining days).
+  period: {start: "2023-07-01", end: "2023-10-01"}
+
+  # Time budget of benchmark + initial + weeks + run, in minutes.
+  budget_minutes: 60
+  # Leverage share of the eligible flights: for the initial coreset (on the
+  # replayed training days) and for what each retraining adds per week.
+  fraction: 0.005
+  # Training days replayed per sampling block (training.fixed.sampling_boundaries),
+  # evenly spread. auto: the most that fits the budget, after the benchmark;
+  # null: every eligible day (the production coreset).
+  days_per_block: auto
+  # Eligible flights drawn at random per week, once, for scoring and drift.
+  # With adjust_flights, the benchmark lowers it (not below 2000) only if no
+  # number of training days fits the budget.
+  flights_per_week: 10000
+  adjust_flights: true
+
+  # Every policy starts from the same initial model and decides at the end of
+  # each week, with that week's labels and inputs; a retraining serves from
+  # the next week. A retraining at a cutoff always uses the same data (the
+  # initial coreset plus the Leverage additions of every week before it), so
+  # each cutoff is fitted at most once and shared by every policy.
+  policies:
+    - static          # never retrains
+    - weekly          # every week
+    - every_4_weeks
+    - psi_global      # a feature drifts against the whole train split
+    - psi_seasonal    # a feature drifts against the same month and weekday (production rule)
+    - label_shift     # class-share PSI of the week >= monitoring.performance.label_shift.psi_limit
+    - performance     # Macro-F1 more than monitoring.performance.degradation_margin below
+                      # the current model's first week in service

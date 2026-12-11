@@ -139,6 +139,9 @@ def environment(root):
             None,
         )
     return {
+        # docker (Dockerfile.train) or colab (colab_training.ipynb); None locally.
+        "platform": os.environ.get("TRAINING_PLATFORM"),
+        "python": platform.python_version(),
         "branch": os.environ.get("GIT_BRANCH"),
         "image": os.environ.get("TRAINING_IMAGE"),
         "image_digest": os.environ.get("TRAINING_IMAGE_DIGEST"),

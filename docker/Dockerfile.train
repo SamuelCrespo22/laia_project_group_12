@@ -12,10 +12,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY docker/requirements-training.lock /app/requirements-training.lock
+# Kept at its repository path: the entrypoint checks the installed packages
+# against it (src/models/runtime.py), as it does in Colab.
+COPY docker/requirements-training.lock /app/docker/requirements-training.lock
 
 RUN pip install --no-cache-dir --require-hashes \
-    -r /app/requirements-training.lock
+    -r /app/docker/requirements-training.lock
 
 COPY src/ /app/src/
 COPY scripts/ /app/scripts/
@@ -30,5 +32,7 @@ RUN useradd --create-home --uid 10001 trainer \
 USER trainer
 
 ENV MLFLOW_TRACKING_URI=http://mlflow:5000
+# The same pipeline runs in Colab; the platform is tagged on every MLflow run.
+ENV TRAINING_PLATFORM=docker
 
 CMD ["python", "-m", "src.models.train", "--config", "configs/config.yaml", "--mode", "fixed"]

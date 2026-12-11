@@ -430,11 +430,13 @@ def coreset_sha256(samples):
     return digest.hexdigest()
 
 
-def verify_registered_model(name, alias, bundle, rows):
+def verify_registered_model(name, alias, bundle, rows, log_path=None):
     """Load the version behind ``alias`` from the Registry and predict ``rows``.
 
     The predictions must equal those of the local bundle estimator, so the
-    Registry copy is the model that was trained and evaluated.
+    Registry copy is the model that was trained and evaluated. ``log_path``
+    stores the predicted classes and probabilities in the active run, so runs
+    from different environments can be compared row by row.
     """
     loaded = mlflow.pyfunc.load_model(f"models:/{name}@{alias}")
     remote = loaded.predict(rows)
@@ -446,6 +448,8 @@ def verify_registered_model(name, alias, bundle, rows):
         expected.drop(columns="prediction").to_numpy(),
     ):
         raise RuntimeError("Registry model predictions differ from the local bundle")
+    if log_path is not None:
+        mlflow.log_text(remote.to_csv(index=False, float_format="%.9g"), log_path)
     return {
         "uri": f"models:/{name}@{alias}",
         "rows": len(rows),
@@ -457,6 +461,8 @@ def environment_tags(provenance):
     """Run and version tags naming the training image and its locked environment."""
     environment = provenance.get("environment") or {}
     names = {
+        "platform": "training.platform",
+        "python": "env.python",
         "branch": "git.branch",
         "image": "docker.image",
         "image_digest": "docker.image_digest",
@@ -486,6 +492,7 @@ def register_fixed_candidate(
     params=None,
     extra_artifacts=(),
     version_tags=None,
+    parent_run_id=None,
 ):
     """Stage the candidate, then compare the resolved incumbent on the same rows.
 
@@ -497,6 +504,7 @@ def register_fixed_candidate(
     ``strategy`` and ``experiment``, the coreset ``samples`` directories, extra
     run ``tags`` and ``params`` (overriding the fixed ones), ``extra_artifacts``
     as (path, artifact directory) pairs and ``version_tags`` for the version.
+    ``parent_run_id`` nests the candidate's run, e.g. under its Optuna study.
     """
     if promotion not in PROMOTION_MODES:
         raise ValueError(f"Promotion mode must be one of {PROMOTION_MODES}")
@@ -520,7 +528,10 @@ def register_fixed_candidate(
     samples = [Path(path) for path in (samples or [output / "samples"])]
     coreset = coreset_sha256(samples)
     lineage = environment_tags(report["provenance"])
-    with mlflow.start_run(run_name=f"{strategy}-retraining-{profile}") as run:
+    nesting = {} if parent_run_id is None else {"mlflow.parentRunId": parent_run_id}
+    with mlflow.start_run(
+        run_name=f"{strategy}-retraining-{profile}", tags=nesting
+    ) as run:
         mlflow.set_tags(
             {
                 "training_strategy": strategy,
@@ -646,7 +657,11 @@ def register_fixed_candidate(
         }
         if verification_rows is not None:
             result["verification"] = verify_registered_model(
-                name, alias, bundle, verification_rows
+                name,
+                alias,
+                bundle,
+                verification_rows,
+                log_path="registry/verification_predictions.csv",
             )
             mlflow.log_dict(result["verification"], "registry/verification.json")
         if promotion == "disabled":

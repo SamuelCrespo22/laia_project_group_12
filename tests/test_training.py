@@ -910,7 +910,9 @@ def test_cli_promotion_defaults(training_config, tmp_path, monkeypatch):
     base = ["--config", str(training_config), "--mode", "fixed", "--no-tracking"]
     for extra, expected in (
         (["--profile", "smoke"], "dry-run"),
-        ([], "apply"),
+        # The champion alias only moves with an explicit apply (#84).
+        ([], "dry-run"),
+        (["--promotion", "apply"], "apply"),
         (["--no-promote"], "disabled"),
         (["--promotion", "dry-run"], "dry-run"),
     ):

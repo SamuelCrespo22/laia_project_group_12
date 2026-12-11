@@ -22,6 +22,19 @@ on:
         type: choice
         options: [dry-run, disabled, apply]
         default: dry-run
+      tuning:
+        description: "fixed pipeline: none fits the frozen hyperparameters; optuna runs a study, then the final fit"
+        type: choice
+        options: [none, optuna]
+        default: none
+      trials:
+        description: "optuna: completed trials to reach (empty: training.tuning in configs/config.yaml)"
+        type: string
+        default: ""
+      resume_study:
+        description: "optuna: MLflow run id of a study to resume (from Docker or Colab)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -189,9 +202,16 @@ jobs:
           PROFILE: ${{ inputs.profile }}
           SMOKE_DAYS: ${{ inputs.smoke_days }}
           PROMOTION: ${{ inputs.promotion }}
+          TUNING: ${{ inputs.tuning }}
+          TRIALS: ${{ inputs.trials }}
+          RESUME_STUDY: ${{ inputs.resume_study }}
         run: |
           set -euo pipefail
           timer=(); if [[ -x /usr/bin/time ]]; then timer=(/usr/bin/time -v); fi
+          # The same entrypoint and options as notebooks/colab_training.ipynb.
+          study=(--tuning "$TUNING")
+          if [[ -n "$TRIALS" ]]; then study+=(--trials "$TRIALS"); fi
+          if [[ -n "$RESUME_STUDY" ]]; then study+=(--resume-study "$RESUME_STUDY"); fi
           "${timer[@]}" docker run --rm --name "$CONTAINER" \
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
@@ -205,6 +225,7 @@ jobs:
             training:${{ github.sha }} python -m src.models.train --mode fixed \
             --config configs/config.yaml --output-dir models/candidate \
             --profile "$PROFILE" --smoke-days "$SMOKE_DAYS" --promotion "$PROMOTION" \
+            --threads "$THREADS" "${study[@]}" \
             2> >(tee "$WORK/evidence/training-stderr.log" >&2)
           echo "REPORT=$WORK/models/candidate/report.json" >> "$GITHUB_ENV"
       - name: Download the labelled rounds
@@ -275,6 +296,9 @@ jobs:
               print(f"data_version={r['data_version']} dvc_lock_sha256={r['dvc']['dvc_lock_sha256']}")
           if "control" in r:
               print(f"control={json.dumps(r['control'])}")
+          if "hyperparameters" in r:
+              h = {k: v for k, v in r["hyperparameters"].items() if k != "parameters"}
+              print(f"hyperparameters={json.dumps(h)}")
           print(f"resources={json.dumps(r.get('resources', r.get('stages')))}")
           PY
           python3 -c 'import json,os; r=json.load(open(os.environ["REPORT"])); print("promoted="+str(r["registry"]["promoted"]).lower())' >> "$GITHUB_OUTPUT"
@@ -293,6 +317,7 @@ jobs:
           name: ${{ inputs.pipeline }}-training-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.WORK }}/models/candidate/*.json
+            ${{ env.WORK }}/models/candidate/tuning/summary.json
             ${{ env.WORK }}/registry/*.json
             ${{ env.WORK }}/registry/dvc.lock
             ${{ env.WORK }}/registry/rounds.dvc

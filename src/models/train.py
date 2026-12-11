@@ -1,4 +1,10 @@
-"""Run baseline experiments or retrain the frozen configuration: python -m src.models.train --help."""
+"""Run baseline experiments or retrain the frozen configuration: python -m src.models.train --help.
+
+``--mode fixed`` is the one training pipeline that Docker (docker/Dockerfile.train,
+training.yml on VM 1) and Google Colab (notebooks/colab_training.ipynb) both run:
+the frozen hyperparameters, a given set (``--hyperparameters``) or an Optuna
+study followed by the final fit (``--tuning optuna``). See docs/training.md.
+"""
 
 import argparse
 import json
@@ -30,7 +36,11 @@ from src.models.coreset import (
 from src.models.dataset import eligible_training_days
 from src.models.evaluation import evaluate_bundle, measure
 from src.models.factory import fit_precomputed
-from src.models.tracking import check_server, register_fixed_candidate
+from src.models.tracking import (
+    check_server,
+    coreset_sha256,
+    register_fixed_candidate,
+)
 
 
 def main(argv=None):
@@ -67,7 +77,8 @@ def main(argv=None):
     parser.add_argument(
         "--promotion",
         choices=["disabled", "dry-run", "apply"],
-        help="Fixed mode: skip, report or apply the promotion rule (default apply)",
+        help="Fixed mode: skip, report or apply the promotion rule (default "
+        "dry-run: the champion alias only moves with an explicit apply)",
     )
     parser.add_argument(
         "--profile",
@@ -82,11 +93,50 @@ def main(argv=None):
         default=5,
         help="Days per sampling block and validation days of the smoke profile",
     )
+    tuning = parser.add_argument_group(
+        "fixed mode: hyperparameters (one pipeline for Docker and Colab)"
+    )
+    tuning.add_argument(
+        "--tuning",
+        choices=["none", "optuna"],
+        default="none",
+        help="optuna: search the hyperparameters on the coreset, then fit the "
+        "final model with the best trial (training.tuning)",
+    )
+    tuning.add_argument(
+        "--trials", type=int, help="Completed trials the study must reach"
+    )
+    tuning.add_argument(
+        "--resume-study",
+        metavar="RUN_ID",
+        help="Continue the study stored in this MLflow study run",
+    )
+    tuning.add_argument("--study-name", help="Name of a new study")
+    tuning.add_argument(
+        "--hyperparameters",
+        metavar="FILE",
+        help="YAML/JSON XGBoost parameters replacing the frozen ones",
+    )
+    resources = parser.add_argument_group(
+        "fixed mode: computational resources (never change what is computed)"
+    )
+    resources.add_argument("--threads", type=int, help="CPU threads")
+    resources.add_argument(
+        "--memory-reserve-mb", type=int, help="RAM kept free while training"
+    )
     args = parser.parse_args(argv)
     if args.no_promote and args.promotion not in (None, "disabled"):
         parser.error("--no-promote contradicts --promotion")
-    default = "dry-run" if args.profile == "smoke" else "apply"
-    promotion = "disabled" if args.no_promote else (args.promotion or default)
+    promotion = "disabled" if args.no_promote else (args.promotion or "dry-run")
+    fixed_only = {
+        "--tuning": args.tuning != "none",
+        "--trials": args.trials is not None,
+        "--resume-study": args.resume_study is not None,
+        "--study-name": args.study_name is not None,
+        "--hyperparameters": args.hyperparameters is not None,
+        "--threads": args.threads is not None,
+        "--memory-reserve-mb": args.memory_reserve_mb is not None,
+    }
     config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     if args.no_tracking:
         config["training"]["tracking"] = {"enabled": False}
@@ -100,6 +150,9 @@ def main(argv=None):
         config["training"]["experiment_config_path"] = args.experiment_config
     if args.mode:
         config["training"]["mode"] = args.mode
+    used = [name for name, given in fixed_only.items() if given]
+    if used and config["training"].get("mode") != "fixed":
+        parser.error(f"{', '.join(used)} require --mode fixed")
     if config["training"].get("mode") == "experimental":
         if args.experiment_config or args.final_test or args.no_promote:
             parser.error(
@@ -128,6 +181,14 @@ def main(argv=None):
         )
         if args.profile == "smoke" and promotion == "apply":
             parser.error("A smoke run can only use --promotion disabled or dry-run")
+        if args.tuning == "none" and any(
+            fixed_only[name] for name in ("--trials", "--resume-study", "--study-name")
+        ):
+            parser.error(
+                "--trials, --resume-study and --study-name need --tuning optuna"
+            )
+        if args.tuning == "optuna" and args.hyperparameters:
+            parser.error("--hyperparameters and --tuning optuna are exclusive")
         report = run_fixed(
             args.config,
             output,
@@ -135,6 +196,15 @@ def main(argv=None):
             promotion=promotion,
             profile=args.profile,
             smoke_days=args.smoke_days,
+            tuning=args.tuning,
+            trials=args.trials,
+            resume_study=args.resume_study,
+            study_name=args.study_name,
+            hyperparameters=args.hyperparameters,
+            compute={
+                "threads": args.threads,
+                "memory_reserve_mb": args.memory_reserve_mb,
+            },
         )
         print(json.dumps({"output": output, "registry": report.get("registry")}))
         return report
@@ -255,23 +325,67 @@ def run_fixed(
     output,
     *,
     tracking=True,
-    promotion="apply",
+    promotion="dry-run",
     profile="full",
     smoke_days=5,
     promote=None,
+    tuning="none",
+    trials=None,
+    resume_study=None,
+    study_name=None,
+    hyperparameters=None,
+    compute=None,
 ):
+    """The training pipeline that Docker and Colab both run.
+
+    ``tuning="optuna"`` searches the hyperparameters on the engineered coreset
+    (``src.models.tuning``) and fits the final model with the best trial;
+    ``hyperparameters`` is a file replacing the frozen XGBoost parameters;
+    otherwise the frozen winner is fitted. ``compute`` overrides the threads
+    and memory reserve. The candidate is registered; the champion alias only
+    moves with ``promotion="apply"``.
+    """
+    from src.models.runtime import apply_resources, check_runtime
+
     if promote is not None:  # Compatibility with the former boolean argument.
         promotion = "apply" if promote else "disabled"
     if profile not in ("full", "smoke") or (profile == "smoke" and smoke_days < 1):
         raise ValueError("Profile must be full, or smoke with at least one day")
     if profile == "smoke" and promotion == "apply":
         raise ValueError("A smoke run cannot apply the promotion rule")
+    if tuning not in ("none", "optuna"):
+        raise ValueError("Tuning must be none or optuna")
+    if tuning == "optuna" and hyperparameters is not None:
+        raise ValueError("Defined hyperparameters and an Optuna study are exclusive")
+    if resume_study is not None and (tuning != "optuna" or not tracking):
+        raise ValueError("Resuming a study needs --tuning optuna and MLflow")
     config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
+    runtime = check_runtime(config["training"]["runtime"])
+    effective = apply_resources(config, **(compute or {}))
     settings = {**config["training"]["fixed"], "seed": config["training"]["seed"]}
     frozen = yaml.safe_load(
         Path(settings["winner_config"]).read_text(encoding="utf-8")
     )["fixed_model"]
     validate_fixed(config, frozen)
+    source_of_parameters = {"source": "frozen", "trial": frozen["trial"]}
+    if hyperparameters is not None:
+        from src.models.tuning import defined_configuration
+
+        frozen, sha = defined_configuration(frozen, hyperparameters)
+        source_of_parameters = {"source": "file", "file_sha256": sha}
+    options = None
+    if tuning == "optuna":
+        options = dict(config["training"]["tuning"])
+        if trials is None:
+            trials = options["smoke_trials" if profile == "smoke" else "trials"]
+        if trials < 1:
+            raise ValueError("A study needs at least one trial")
+        inner = settings["sampling_boundaries"][1:-1]
+        if str(options["validation_start"]) not in inner:
+            raise ValueError(
+                "training.tuning.validation_start must be an inner sampling "
+                f"boundary ({', '.join(inner)}), so tuning rows matured before it"
+            )
     if version("scikit-learn") != settings["serving_sklearn_version"]:
         raise ValueError(
             "Training scikit-learn must match serving. Install "
@@ -301,13 +415,25 @@ def run_fixed(
             os.environ.get("MLFLOW_TRACKING_URI") or config["mlflow"]["tracking_uri"]
         )
         check_server(mlflow.get_tracking_uri())
+    experiment = settings["experiment_name"] + (
+        "" if profile == "full" else f"/{profile}"
+    )
+    run_tags = {
+        "training.platform": runtime["platform"],
+        "env.python": runtime["python"],
+        "env.runtime_verified": str(runtime["verified"]),
+        "hyperparameters.source": source_of_parameters["source"],
+        **{f"resources.{key}": str(value) for key, value in effective.items()},
+    }
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
+    artifacts.write_json(output / "runtime.json", runtime)
     artifacts.write_json(
         output / "status.json",
         {"state": "running", "profile": profile, "promotion": promotion},
     )
     stages = {}
+    study_run = None
     try:
         with threadpool_limits(limits=settings["threads"]), measure("cpu") as resources:
             # Rebuild with the official splitter rather than reuse a stale manifest.
@@ -348,6 +474,53 @@ def run_fixed(
                     airports,
                     output / "features",
                 )
+            identity = {
+                # The split files' contents; the manifest names a random run id.
+                "train_sha256": artifacts.file_identity(splits["train"])["sha256"],
+                "frozen_sha256": artifacts.file_identity(settings["winner_config"])[
+                    "sha256"
+                ],
+                "coreset_sha256": coreset_sha256(sample_dir),
+                "profile": profile,
+                "smoke_days": smoke_days if profile == "smoke" else None,
+            }
+            provenance = artifacts.provenance(config_path)
+            if options is not None:
+                from src.models.tuning import tune, tuned_configuration
+
+                with measure("cpu") as stages["tuning"]:
+                    study, study_run = tune(
+                        enriched,
+                        frozen,
+                        settings,
+                        options,
+                        output / "tuning",
+                        identity=identity,
+                        trials=trials,
+                        study_name=study_name,
+                        experiment=experiment if tracking else None,
+                        resume_run=resume_study,
+                        run_tags={
+                            **run_tags,
+                            "git.commit": provenance["git_commit"] or "unknown",
+                            "run_profile": profile,
+                        },
+                    )
+                frozen = tuned_configuration(frozen, study)
+                source_of_parameters = {
+                    "source": "optuna",
+                    **{
+                        key: study[key]
+                        for key in (
+                            "study_name",
+                            "study_run_id",
+                            "best_trial",
+                            "best_tuning_macro_f1",
+                            "reference_tuning_macro_f1",
+                            "trials_complete",
+                        )
+                    },
+                }
             bundle, digest, train_rows, cost = fit_bundle(
                 enriched, frozen, plan, settings, config_path, airports, output, stages
             )
@@ -377,14 +550,19 @@ def run_fixed(
                 "validation_sha256": artifacts.file_identity(splits["validation"])[
                     "sha256"
                 ],
-                "train_sha256": artifacts.file_identity(splits["train"])["sha256"],
+                "train_sha256": identity["train_sha256"],
                 "split_manifest_sha256": artifacts.file_identity(
                     Path(config["training"]["manifest_path"])
                 )["sha256"],
-                "frozen_sha256": artifacts.file_identity(settings["winner_config"])[
-                    "sha256"
-                ],
-                "provenance": artifacts.provenance(config_path),
+                "frozen_sha256": identity["frozen_sha256"],
+                "coreset_sha256": identity["coreset_sha256"],
+                "hyperparameters": {
+                    **source_of_parameters,
+                    "parameters": frozen["parameters"],
+                },
+                "runtime": runtime,
+                "compute": effective,
+                "provenance": provenance,
                 "feature_semantics": FEATURE_SEMANTICS,
                 "bundle_sha256": digest,
                 "stages": stages,
@@ -395,6 +573,22 @@ def run_fixed(
             }
             artifacts.write_json(output / "report.json", report)
             if tracking:
+                extra = [(output / "runtime.json", "environment")]
+                tags = {
+                    **run_tags,
+                    "hyperparameters.source": source_of_parameters["source"],
+                }
+                if options is not None:
+                    extra.append((output / "tuning/summary.json", "tuning"))
+                    tags.update(
+                        {
+                            "optuna.study_name": study["study_name"],
+                            "optuna.study_run_id": study["study_run_id"],
+                            "optuna.best_trial": str(study["best_trial"]),
+                        }
+                    )
+                if hyperparameters is not None:
+                    extra.append((Path(hyperparameters), "hyperparameters"))
                 with measure("cpu") as stages["registry"]:
                     report["registry"] = register_fixed_candidate(
                         config,
@@ -407,6 +601,16 @@ def run_fixed(
                         alias="staging" if profile == "full" else "smoke-test",
                         profile=profile,
                         verification_rows=verification_rows(enriched, bundle),
+                        tags=tags,
+                        params={
+                            "hyperparameters_source": tags["hyperparameters.source"]
+                        },
+                        extra_artifacts=extra,
+                        version_tags={
+                            "hyperparameters.source": tags["hyperparameters.source"],
+                            "training.platform": runtime["platform"],
+                        },
+                        parent_run_id=study_run and study_run.run_id,
                     )
         report["resources"] = {**resources, "cgroup_peak_bytes": cgroup_memory_peak()}
         artifacts.write_json(output / "report.json", report)
@@ -420,6 +624,13 @@ def run_fixed(
             for name, value in report["resources"].items():
                 if value is not None:
                     client.log_metric(run_id, f"total.{name}", value)
+        if study_run is not None:
+            study_run.finish(
+                tags={
+                    "candidate_run_id": report["registry"]["run_id"],
+                    "registered_version": report["registry"]["version"],
+                }
+            )
         artifacts.write_json(
             output / "status.json",
             {"state": "completed", "profile": profile, "promotion": promotion},
@@ -427,6 +638,8 @@ def run_fixed(
         return report
     except Exception:
         artifacts.write_json(output / "status.json", {"state": "failed"})
+        if study_run is not None:
+            study_run.finish("FAILED")
         raise
 
 

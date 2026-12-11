@@ -7,6 +7,8 @@ scikit-learn==1.6.1
 lightgbm==4.6.0
 joblib==1.6.0
 xgboost-cpu==3.2.0
+# --tuning optuna (src/models/tuning.py); the version of requirements.lock
+optuna==4.9.0
 tsfresh==0.21.2
 psutil>=6,<8
 tzdata==2026.5

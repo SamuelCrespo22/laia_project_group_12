@@ -139,6 +139,7 @@ def environment(root):
             None,
         )
     return {
+        "branch": os.environ.get("GIT_BRANCH"),
         "image": os.environ.get("TRAINING_IMAGE"),
         "image_digest": os.environ.get("TRAINING_IMAGE_DIGEST"),
         "image_id": os.environ.get("TRAINING_IMAGE_ID"),

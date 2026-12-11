@@ -287,6 +287,7 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
     monkeypatch.setenv("GIT_COMMIT", "abc123")
     monkeypatch.setenv("TRAINING_IMAGE_ID", "sha256:" + "1" * 64)
+    monkeypatch.setenv("GIT_BRANCH", "feature/x")
     monkeypatch.setenv(
         "TRAINING_IMAGE_DIGEST", "ghcr.io/x/y-training@sha256:" + "2" * 64
     )
@@ -326,6 +327,7 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     lock = sha256(Path("docker/requirements-training.lock"))
     for tags in (run.data.tags, candidate.tags):
         assert tags["docker.image_id"] == "sha256:" + "1" * 64
+        assert tags["git.branch"] == "feature/x"
         assert tags["docker.image_digest"].endswith("@sha256:" + "2" * 64)
         assert tags["env.lock_sha256"] == lock
         assert tags["docker.base_image"].startswith("python:3.12-slim@sha256:")

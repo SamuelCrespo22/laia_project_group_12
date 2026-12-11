@@ -1066,6 +1066,8 @@ def test_official_workflow_uses_vm1_and_real_entrypoint():
     )
     assert job["steps"].index(login) < job["steps"].index(build)
     assert 'docker push "$ref"' in build["run"]
+    assert "org.opencontainers.image.ref.name=$GITHUB_REF_NAME" in build["run"]
+    assert steps.count('-e GIT_BRANCH="$GITHUB_REF_NAME"') == 2
     assert "$GITHUB_SHA-$GITHUB_RUN_ID" in build["run"]
     names = (
         "TRAINING_IMAGE",

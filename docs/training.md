@@ -648,7 +648,7 @@ identified, as tags or artifacts of the version and its run:
 
 | What | Where |
 |---|---|
-| Code | `git.commit` (run and version) |
+| Code | `git.commit` and `git.branch` (run and version) |
 | BTS data | `dvc.md5.data/raw` and `dvc.md5.data/raw/manifest.json`, the Git LFS files the `splits` stage read |
 | Labelled rounds | `data.version` (md5 in `dvc.lock`), `data.rounds_sha256`, `dvc/rounds.dvc` |
 | Prepared data and coreset | `dvc.lock_sha256`, `dvc/dvc.lock`, `coreset_sha256`, `sampling/` (indices, seed, source files and order) |
@@ -660,7 +660,8 @@ identified, as tags or artifacts of the version and its run:
 
 **Training image.** On every run, on any branch, `training.yml` builds the
 image from the commit and pushes it to GHCR as
-`ghcr.io/<repository>-training:vm1-<commit>-<run id>` before training starts.
+`ghcr.io/<repository>-training:vm1-<commit>-<run id>` before training starts,
+with the commit and branch as OCI labels.
 It records the environment tags, including `docker.image_digest`, the
 registry digest that pulls this exact image. Only when the job ends does it
 remove the local copies from VM 1; the copy in GHCR stays. A failed push stops

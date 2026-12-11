@@ -126,6 +126,7 @@ def restore(client, run_id, target, *, repo=".", pull=False, remote_url=None):
     environment = {
         key: tags[key]
         for key in (
+            "git.branch",
             "docker.image",
             "docker.image_digest",
             "docker.image_id",

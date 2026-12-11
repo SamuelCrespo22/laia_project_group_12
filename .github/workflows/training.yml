@@ -100,7 +100,11 @@ jobs:
       - name: Build training image and keep it in GHCR
         run: |
           set -euo pipefail
-          docker build -f docker/Dockerfile.train -t "training:$GITHUB_SHA" .
+          # The labels name the commit and branch in GHCR.
+          docker build -f docker/Dockerfile.train -t "training:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.ref.name=$GITHUB_REF_NAME" .
           # The image this run trains with is pushed before training, under a tag
           # of its own (the CD workflow's <commit> tags are built on GitHub runners).
           repo="ghcr.io/${GITHUB_REPOSITORY,,}-training"
@@ -192,7 +196,7 @@ jobs:
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
-            -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" -e GIT_BRANCH="$GITHUB_REF_NAME" \
             -e TRAINING_IMAGE -e TRAINING_IMAGE_DIGEST -e TRAINING_IMAGE_ID \
             -e TRAINING_BASE_IMAGE -e TRAINING_LOCK_SHA256 \
             -v "$PWD/data/raw:/app/data/raw:ro" \
@@ -230,7 +234,8 @@ jobs:
             --user "$(id -u):$(id -g)" \
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
-            -e HOME=/tmp -e USER="$(id -un)" -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e HOME=/tmp -e USER="$(id -un)" -e MLFLOW_TRACKING_URI \
+            -e GIT_COMMIT="$GITHUB_SHA" -e GIT_BRANCH="$GITHUB_REF_NAME" \
             -e TRAINING_IMAGE -e TRAINING_IMAGE_DIGEST -e TRAINING_IMAGE_ID \
             -e TRAINING_BASE_IMAGE -e TRAINING_LOCK_SHA256 \
             -e PROFILE -e SMOKE_DAYS -e PROMOTION -e DVC_HOST_DIR -e WORK \

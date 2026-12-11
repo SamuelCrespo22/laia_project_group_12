@@ -457,6 +457,7 @@ def environment_tags(provenance):
     """Run and version tags naming the training image and its locked environment."""
     environment = provenance.get("environment") or {}
     names = {
+        "branch": "git.branch",
         "image": "docker.image",
         "image_digest": "docker.image_digest",
         "image_id": "docker.image_id",

@@ -21,7 +21,7 @@ services:
       # /classify and /labels traffic; must be writable by UID 10001
       - /opt/flight-delay/traffic:/app/logs/traffic
       # Monitoring reports, read for the /metrics gauges. Not /app/reports,
-      # where the cron jobs mount the same folder read-write.
+      # where the report jobs mount the same folder read-write.
       - /opt/flight-delay/reports:/reports:ro
     restart: unless-stopped
 

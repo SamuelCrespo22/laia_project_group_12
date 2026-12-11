@@ -159,6 +159,11 @@ def test_bundle_switch_and_rollback(deployment, smoke_fails):
         assert deployment.installed() == "4"
         assert deployment.env()["PERIOD_CLASSIFY"] == "1"
         assert (deployment.models / "bundles/current.json").exists()
+    # Only a healthy deployment is recorded on the registered version.
+    recorded = [c for c in deployment.calls if "model-versions/set-tag" in c]
+    assert len(recorded) == (0 if smoke_fails else 1)
+    if recorded:
+        assert '"version":"4"' in recorded[0] and "image=abc" in recorded[0]
 
 
 def test_first_run_installs_the_champion(deployment):
@@ -173,6 +178,9 @@ def test_first_run_installs_the_champion(deployment):
     assert deployment.docker_calls() == [
         "docker compose -f compose.vm2.yml up -d --force-recreate api"
     ]
+    assert any(
+        "set-tag" in c and '"key":"deployment.vm2"' in c for c in deployment.calls
+    )
 
 
 def test_same_version_does_nothing(deployment):

@@ -75,6 +75,10 @@ jobs:
     concurrency:
       group: flight-delay-vm1-training
       cancel-in-progress: false
+    permissions:
+      contents: read
+      # The exact image each run trained with is kept in GHCR, any branch.
+      packages: write
     outputs:
       promoted: ${{ steps.result.outputs.promoted }}
     env:
@@ -87,8 +91,33 @@ jobs:
           lfs: true
       - name: Verify LFS objects
         run: git lfs fsck
-      - name: Build training image
-        run: docker build -f docker/Dockerfile.train -t training:${{ github.sha }} .
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build training image and keep it in GHCR
+        run: |
+          set -euo pipefail
+          docker build -f docker/Dockerfile.train -t "training:$GITHUB_SHA" .
+          # The image this run trains with is pushed before training, under a tag
+          # of its own (the CD workflow's <commit> tags are built on GitHub runners).
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-training"
+          ref="$repo:vm1-$GITHUB_SHA-$GITHUB_RUN_ID"
+          docker tag "training:$GITHUB_SHA" "$ref"
+          docker push "$ref"
+          digest=$(docker image inspect -f '{{join .RepoDigests "\n"}}' "$ref" | grep -m1 "^$repo@")
+          # Lineage, tagged on the MLflow run and the registered version: the digest
+          # pulls this exact image; the commit's hashed lock file and pinned base
+          # image rebuild it.
+          {
+            echo "TRAINING_IMAGE=$ref"
+            echo "TRAINING_IMAGE_DIGEST=$digest"
+            echo "TRAINING_IMAGE_ID=$(docker image inspect -f '{{.Id}}' "training:$GITHUB_SHA")"
+            echo "TRAINING_BASE_IMAGE=$(awk '/^FROM /{print $2; exit}' docker/Dockerfile.train)"
+            echo "TRAINING_LOCK_SHA256=$(sha256sum docker/requirements-training.lock | cut -d' ' -f1)"
+          } >> "$GITHUB_ENV"
       - name: Read configured resource limits
         env:
           PROFILE: ${{ inputs.profile }}
@@ -164,6 +193,8 @@ jobs:
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
             -e HOME=/tmp -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e TRAINING_IMAGE -e TRAINING_IMAGE_DIGEST -e TRAINING_IMAGE_ID \
+            -e TRAINING_BASE_IMAGE -e TRAINING_LOCK_SHA256 \
             -v "$PWD/data/raw:/app/data/raw:ro" \
             -v "$WORK/processed:/app/data/processed" \
             -v "$WORK/models:/app/models" \
@@ -200,6 +231,8 @@ jobs:
             --cpus "$THREADS" --memory "${CONTAINER_MEMORY_MB}m" \
             --memory-swap "$((CONTAINER_MEMORY_MB + CONTAINER_SWAP_MB))m" \
             -e HOME=/tmp -e USER="$(id -un)" -e MLFLOW_TRACKING_URI -e GIT_COMMIT="$GITHUB_SHA" \
+            -e TRAINING_IMAGE -e TRAINING_IMAGE_DIGEST -e TRAINING_IMAGE_ID \
+            -e TRAINING_BASE_IMAGE -e TRAINING_LOCK_SHA256 \
             -e PROFILE -e SMOKE_DAYS -e PROMOTION -e DVC_HOST_DIR -e WORK \
             -v "$PWD:$PWD" -w "$PWD" \
             -v "$DVC_HOST_DIR:$DVC_HOST_DIR" -v "$WORK:$WORK" \
@@ -259,6 +292,10 @@ jobs:
             ${{ env.WORK }}/registry/dvc.lock
             ${{ env.WORK }}/registry/rounds.dvc
             ${{ env.WORK }}/evidence/
+      - name: Remove the training image
+        # Only the local copies, once the job is over: GHCR keeps the pushed image.
+        if: always()
+        run: docker image rm "training:$GITHUB_SHA" "${TRAINING_IMAGE:-training:$GITHUB_SHA}" || true
 
   deploy:
     needs: train

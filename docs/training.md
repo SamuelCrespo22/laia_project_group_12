@@ -641,6 +641,80 @@ The model version carries `data_version`, `dvc_lock_sha256` and
 `smoke_request`: one held-out flight that `deploy_model.sh` sends to the API
 after installing the model.
 
+### Lineage, environment and recovery
+
+From a registered version, every input of the training it came from can be
+identified, as tags or artifacts of the version and its run:
+
+| What | Where |
+|---|---|
+| Code | `git.commit` (run and version) |
+| BTS data | `dvc.md5.data/raw` and `dvc.md5.data/raw/manifest.json`, the Git LFS files the `splits` stage read |
+| Labelled rounds | `data.version` (md5 in `dvc.lock`), `data.rounds_sha256`, `dvc/rounds.dvc` |
+| Prepared data and coreset | `dvc.lock_sha256`, `dvc/dvc.lock`, `coreset_sha256`, `sampling/` (indices, seed, source files and order) |
+| Splits | `data.split_manifest_sha256`, `data.train_sha256` |
+| Configuration | `config/config.yaml` and `config/feature_selection.yaml` as the run used them, `config.frozen_sha256` |
+| Features and hyperparameters | `features/`, the run parameters, `seed` |
+| Environment | `docker.image`, `docker.image_digest`, `docker.image_id`, `docker.base_image` and `env.lock_sha256` (run and version) |
+| Deployment | `deployment.vm2` on the version: the serving image and time of each healthy deployment (`deploy_model.sh`) |
+
+**Training image.** On every run, on any branch, `training.yml` builds the
+image from the commit and pushes it to GHCR as
+`ghcr.io/<repository>-training:vm1-<commit>-<run id>` before training starts.
+It records the environment tags, including `docker.image_digest`, the
+registry digest that pulls this exact image. Only when the job ends does it
+remove the local copies from VM 1; the copy in GHCR stays. A failed push stops
+the run before training. As a second way back, `docker/Dockerfile.train` pins
+its base image by digest and installs `docker/requirements-training.lock` with
+`--require-hashes`, so the commit also rebuilds the environment. The
+`<commit>` tags that the CD workflow publishes on `main` are built on GitHub
+runners, so they are not the image a training run used.
+
+**Recovery.** `python -m src.models.restore` rebuilds a training's working
+copy from MLflow:
+
+```sh
+python -m src.models.restore --version 7 --target ../restore-v7 --pull
+# On VM 1, where the remote is a local folder:
+python -m src.models.restore --run-id <id> --target /tmp/restore \
+  --pull --remote-url /home/mlops/dvc/remote
+```
+
+1. It checks out `git.commit` into a new Git worktree.
+2. It replaces the configuration with the one the run logged, because the
+   smoke profile edits it inside the container.
+3. It puts back `dvc.lock` and `data/rounds.dvc`, and refuses a `dvc.lock` whose
+   sha256 differs from `dvc.lock_sha256`.
+4. With `--pull`, it fetches every input and output from the DVC remote into
+   the worktree's own empty cache and records `dvc status`.
+
+For a fixed run, which does not use DVC, it downloads the coreset indices and
+feature lists to `restored/`; the BTS data comes from Git LFS at the commit.
+`restore.json` lists what was recovered, what was verified, the
+`docker pull` command for the image's digest, and the `docker build` command
+that rebuilds it. Then `dvc repro` (continuous) or
+`python -m src.models.train --mode fixed` (fixed) retrains with the same
+inputs.
+
+**Keeping old versions.** Each run's `dvc.lock` is kept in MLflow, not in Git,
+so `dvc gc` cannot know which objects older runs need. Never run `dvc gc` on
+the `vm1` cache or remote. Objects are stored by content hash, so a later run
+never overwrites an earlier one.
+
+**Changing the pipeline.** A new dataset, split, sampling rule, feature,
+model, hyperparameter or retraining strategy goes in as a dependency,
+parameter or stage of `dvc.yaml`, and DVC reruns only what it affects. Runs
+already registered are unaffected: they are recovered from their own commit,
+`dvc.lock` and configuration. `tests/test_dvc_pipeline.py` checks in CI that
+the project's `dvc.yaml` forms a valid graph. On a small pipeline built the
+same way, it also checks that:
+
+- an unchanged pipeline reruns nothing;
+- a parameter change reruns only the stage that reads it;
+- new rounds rerun what depends on them;
+- `dvc push` stores the data;
+- `restore` recovers the data from an MLflow run, with an empty cache.
+
 ### Evidence
 
 Tests: `tests/test_continuous.py` and `tests/test_rounds.py` run every stage on

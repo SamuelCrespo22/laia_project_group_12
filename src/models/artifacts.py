@@ -115,7 +115,36 @@ def provenance(config_path=None):
         "git_commit": commit,
         "git_dirty": dirty,
         "versions": versions,
+        "environment": environment(root),
         "source_fingerprint": source_fingerprint(root, config_path),
+    }
+
+
+def environment(root):
+    """The training image: training.yml passes it in, a checkout reads its files.
+
+    training.yml keeps the image in GHCR under image_digest; the commit, its
+    pinned base image and its hashed lock file also rebuild it.
+    """
+    dockerfile = root / "docker/Dockerfile.train"
+    lock = root / "docker/requirements-training.lock"
+    base = None
+    if dockerfile.is_file():
+        base = next(
+            (
+                line.split()[1]
+                for line in dockerfile.read_text().splitlines()
+                if line.startswith("FROM ")
+            ),
+            None,
+        )
+    return {
+        "image": os.environ.get("TRAINING_IMAGE"),
+        "image_digest": os.environ.get("TRAINING_IMAGE_DIGEST"),
+        "image_id": os.environ.get("TRAINING_IMAGE_ID"),
+        "base_image": os.environ.get("TRAINING_BASE_IMAGE") or base,
+        "lock_sha256": os.environ.get("TRAINING_LOCK_SHA256")
+        or (file_identity(lock)["sha256"] if lock.is_file() else None),
     }
 
 

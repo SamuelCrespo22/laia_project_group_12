@@ -453,6 +453,19 @@ def verify_registered_model(name, alias, bundle, rows):
     }
 
 
+def environment_tags(provenance):
+    """Run and version tags naming the training image and its locked environment."""
+    environment = provenance.get("environment") or {}
+    names = {
+        "image": "docker.image",
+        "image_digest": "docker.image_digest",
+        "image_id": "docker.image_id",
+        "base_image": "docker.base_image",
+        "lock_sha256": "env.lock_sha256",
+    }
+    return {tag: environment[key] for key, tag in names.items() if environment.get(key)}
+
+
 def register_fixed_candidate(
     config,
     output,
@@ -505,6 +518,7 @@ def register_fixed_candidate(
     frozen = json.loads((bundle / "frozen.json").read_text())
     samples = [Path(path) for path in (samples or [output / "samples"])]
     coreset = coreset_sha256(samples)
+    lineage = environment_tags(report["provenance"])
     with mlflow.start_run(run_name=f"{strategy}-retraining-{profile}") as run:
         mlflow.set_tags(
             {
@@ -523,6 +537,7 @@ def register_fixed_candidate(
                 or "unknown",
                 "feature_semantics": report["feature_semantics"],
                 "champion_at_start": str(incumbent),
+                **lineage,
                 **(tags or {}),
             }
         )
@@ -605,6 +620,8 @@ def register_fixed_candidate(
                 "training_strategy": strategy,
                 "run_profile": profile,
                 "coreset_sha256": coreset,
+                "git.commit": report["provenance"]["git_commit"] or "unknown",
+                **lineage,
                 **(version_tags or {}),
             },
         )

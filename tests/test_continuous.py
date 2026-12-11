@@ -286,6 +286,10 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     uri = f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
     monkeypatch.setenv("GIT_COMMIT", "abc123")
+    monkeypatch.setenv("TRAINING_IMAGE_ID", "sha256:" + "1" * 64)
+    monkeypatch.setenv(
+        "TRAINING_IMAGE_DIGEST", "ghcr.io/x/y-training@sha256:" + "2" * 64
+    )
     client = MlflowClient(uri)
     client.create_experiment(
         pipeline.settings["experiment_name"],
@@ -317,6 +321,15 @@ def test_registration_records_data_versions_and_compares_on_the_holdout(
     smoke = json.loads(candidate.tags["smoke_request"])
     assert smoke["instances"][0]["FL_DATE"] == "2024-02-08"
     assert candidate.tags["data_version"] == run.data.tags["data.version"]
+    # The image is identified on the run and the version, and its lock file and
+    # pinned base image rebuild it.
+    lock = sha256(Path("docker/requirements-training.lock"))
+    for tags in (run.data.tags, candidate.tags):
+        assert tags["docker.image_id"] == "sha256:" + "1" * 64
+        assert tags["docker.image_digest"].endswith("@sha256:" + "2" * 64)
+        assert tags["env.lock_sha256"] == lock
+        assert tags["docker.base_image"].startswith("python:3.12-slim@sha256:")
+    assert candidate.tags["git.commit"] == run.data.tags["git.commit"]
     assert "control_macro_f1" not in run.data.metrics and "control" not in first
 
     client.set_registered_model_alias(name, "champion", registry["version"])
@@ -503,5 +516,9 @@ def test_dvc_pipeline_runs_these_stages_with_central_settings():
     settings = config["continuous_training"]
     assert settings["coreset"]["strategy"] in continuous.STRATEGIES
     assert settings["smoke_days"] is None
+    # Only settings that change a stage's result rerun it.
+    train = pipeline["stages"]["train"]["params"][0]["configs/config.yaml"]
+    assert "training.fixed.memory_reserve_mb" not in train
+    assert {"training.seed", "training.fixed.threads"} <= set(train)
     dvc = Path(".dvc/config").read_text()
     assert 'remote "vm1"' in dvc and "analytics = false" in dvc

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
@@ -672,7 +673,9 @@ def test_effective_config_hash_once_and_status(environment, tmp_path, monkeypatc
     original_fit = Pipeline.fit
 
     def fingerprint(p):
-        hashes.append(str(p))
+        # The training image's lock file is hashed once for the provenance.
+        if Path(p).name != "requirements-training.lock":
+            hashes.append(str(p))
         return identity(p)
 
     def fit(self, X, y):
@@ -1051,6 +1054,35 @@ def test_official_workflow_uses_vm1_and_real_entrypoint():
     dvc = next(s for s in job["steps"] if "dvc repro" in s.get("run", ""))
     assert '--user "$(id -u):$(id -g)"' in dvc["run"]
     assert '-e USER="$(id -un)"' in dvc["run"]
+    # Every run pushes its exact image to GHCR, on any branch, and names it on
+    # the MLflow run; only then does the job remove the local copies.
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    login = next(s for s in job["steps"] if "docker/login-action" in s.get("uses", ""))
+    assert login["with"]["registry"] == "ghcr.io"
+    build = next(
+        s
+        for s in job["steps"]
+        if s.get("name") == "Build training image and keep it in GHCR"
+    )
+    assert job["steps"].index(login) < job["steps"].index(build)
+    assert 'docker push "$ref"' in build["run"]
+    assert "$GITHUB_SHA-$GITHUB_RUN_ID" in build["run"]
+    names = (
+        "TRAINING_IMAGE",
+        "TRAINING_IMAGE_DIGEST",
+        "TRAINING_IMAGE_ID",
+        "TRAINING_BASE_IMAGE",
+        "TRAINING_LOCK_SHA256",
+    )
+    for name in names:
+        assert f"{name}=" in build["run"]
+        assert len(re.findall(rf"-e {name}\b", steps)) == 2
+    cleanup = next(
+        s for s in job["steps"] if s.get("name") == "Remove the training image"
+    )
+    assert cleanup["if"] == "always()" and "docker image rm" in cleanup["run"]
+    assert "docker push" not in cleanup["run"]
+    assert job["steps"][-1] is cleanup
 
 
 def test_smoke_profile_limits_days_and_never_promotes(training_config, tmp_path):

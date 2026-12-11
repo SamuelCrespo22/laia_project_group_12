@@ -117,6 +117,18 @@ restore_model() {
     clear_backup
 }
 
+# Lineage: the registered version records the serving image now running it.
+# A failure here is logged; it does not undo a healthy deployment.
+record_deployment() {
+    local body
+    body=$(jq -cn --arg name "$REGISTERED_MODEL" --arg version "$1" \
+        --arg value "image=$IMAGE_TAG deployed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{name: $name, version: $version, key: "deployment.vm2", value: $value}')
+    curl -fsS -X POST -H 'Content-Type: application/json' --data "$body" \
+        "$MLFLOW_URL/api/2.0/mlflow/model-versions/set-tag" > /dev/null ||
+        log "Could not record the deployment on version $1"
+}
+
 is_healthy() {
     local attempt reported
     for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
@@ -193,6 +205,7 @@ deploy() {
         mv "$MODEL_DIR/VERSION.tmp" "$MODEL_DIR/VERSION"
         rm -f "$MODEL_DIR/FAILED_VERSION"
         log "Deployed champion version $version"
+        record_deployment "$version"
         exit 0
     fi
 

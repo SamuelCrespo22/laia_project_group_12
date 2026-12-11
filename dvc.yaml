@@ -175,7 +175,8 @@ stages:
       - ${continuous_training.workspace}/round_features
 
   # One CPU XGBoost fit, frozen into a serving bundle. The bundle embeds the
-  # source tree, so any change under src/ refits.
+  # source tree, so any change under src/ refits. Resource guards such as
+  # training.fixed.memory_reserve_mb are not parameters: they never change the fit.
   train:
     cmd: python -m src.models.continuous train
     deps:
@@ -189,7 +190,6 @@ stages:
           - training.seed
           - training.fixed.threads
           - training.fixed.batch_size
-          - training.fixed.memory_reserve_mb
           - target
           - temporal_split.train
       - configs/feature_selection.yaml:

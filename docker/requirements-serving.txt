@@ -12,7 +12,7 @@ scikit-learn==1.6.1
 lightgbm==4.6.0
 joblib==1.6.0
 xgboost-cpu==3.2.0
-pyarrow==25.0.1
+pyarrow==26.0.1
 psutil>=6,<8
 filelock>=4.3,<5
 requests>=2.32,<3
